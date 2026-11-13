@@ -27,6 +27,11 @@ camera area (`cameraAreaHeight`). A toggle button, positioned in the rail
 from the measured inset, switches modes per device. Disabling the plugin
 removes the style, probe, cap, button and attributes.
 
+On an unfolded cold launch, a previously detected rail side lets the plugin
+restore automatic expansion or a saved expanded choice before a side inset
+appears. An explicit restored choice stays restored. Devices without rail
+history keep the normal layout until a rail is detected.
+
 ## Install
 
 ```

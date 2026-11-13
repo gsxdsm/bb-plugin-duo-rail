@@ -177,10 +177,21 @@ export function resolveRailSide(input: {
   layout: WindowLayout | null;
   nativeSupported: boolean;
   lastKnown: Side | null;
+  unfolded: boolean;
+  expansionWanted: boolean;
 }): Side | null {
   if (input.detected !== null) return input.detected;
   if (input.nativeSupported && input.layout?.behavior === "disabled") {
     return input.lastKnown ?? "right";
+  }
+  if (
+    input.nativeSupported &&
+    input.layout?.behavior === "automatic" &&
+    input.layout.edge === "none" &&
+    input.unfolded &&
+    input.expansionWanted
+  ) {
+    return input.lastKnown;
   }
   return null;
 }

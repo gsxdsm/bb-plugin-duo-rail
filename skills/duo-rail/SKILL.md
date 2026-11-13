@@ -54,6 +54,11 @@ not when the page reloads or the plugin is reloaded or updated. Requests are sen
 a time, and rapid taps collapse to the last choice. If a request fails, the
 plugin falls back to the CSS expansion.
 
+A cold launch on the unfolded screen restores automatic expansion or a saved
+expanded choice using the last detected rail side, even before a side inset
+appears. An explicit restored choice stays restored; without rail history,
+the plugin waits until it detects a rail.
+
 Older apps and browsers keep the CSS expansion above; the iOS status bar stays
 in the rail there.
 

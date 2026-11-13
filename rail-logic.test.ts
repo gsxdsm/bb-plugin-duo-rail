@@ -260,22 +260,67 @@ describe("NativeRailController transitions", () => {
 });
 
 describe("resolveRailSide", () => {
+  const unfoldedAutomatic = {
+    edge: "none" as const,
+    behavior: "automatic" as const,
+    occlusions: [],
+    topBar: { x: 0, y: 0, width: 791, height: 44 },
+  };
+  const coldLaunch = {
+    detected: null,
+    layout: unfoldedAutomatic,
+    nativeSupported: true,
+    lastKnown: "right" as const,
+    unfolded: isUnfoldedWindow({ innerWidth: 951 }, unfoldedAutomatic),
+    expansionWanted: true,
+  };
+
+  it.each(["left", "right"] as const)("restores the saved %s side on an expanded unfolded cold launch", (side) => {
+    expect(resolveRailSide({ ...coldLaunch, lastKnown: side })).toBe(side);
+  });
+
+  it.each([
+    ["a restored choice", { expansionWanted: false }],
+    ["a folded window", { unfolded: false }],
+    ["an unsupported shell", { nativeSupported: false }],
+    ["missing native layout", { layout: null }],
+    ["missing rail history", { lastKnown: null }],
+    ["an automatic side bar without an inset", { layout: { ...unfoldedAutomatic, edge: "trailing" as const } }],
+  ])("does not infer an unfolded rail from %s", (_name, overrides) => {
+    expect(resolveRailSide({ ...coldLaunch, ...overrides })).toBeNull();
+  });
+
+  it("reapplies expansion once after recovering the cold-launch rail side", async () => {
+    const side = resolveRailSide(coldLaunch);
+    const f = fakeNative();
+    const controller = new NativeRailController(f.native, false);
+    const pending = side === null ? Promise.resolve() : controller.set(true);
+    await flushMicrotasks();
+    expect(f.calls).toEqual([{ kind: SET_RAIL_EXPANDED, payload: { expanded: true } }]);
+    await f.succeed();
+    await pending;
+    const expanded = { ...unfoldedAutomatic, behavior: "disabled" as const };
+    expect(resolveRailSide({ ...coldLaunch, layout: expanded })).toBe("right");
+    controller.observe(true);
+    await controller.set(true);
+    expect(f.calls).toHaveLength(1);
+  });
   const disabled = { edge: "none" as const, behavior: "disabled" as const, occlusions: [] };
   const automatic = { edge: "trailing" as const, behavior: "automatic" as const, occlusions: [] };
 
   it("uses the detected side when there is one", () => {
-    expect(resolveRailSide({ detected: "left", layout: automatic, nativeSupported: true, lastKnown: "right" })).toBe("left");
+    expect(resolveRailSide({ unfolded: false, expansionWanted: false, detected: "left", layout: automatic, nativeSupported: true, lastKnown: "right" })).toBe("left");
   });
 
   it("keeps the last known side while native expansion has removed the inset", () => {
-    expect(resolveRailSide({ detected: null, layout: disabled, nativeSupported: true, lastKnown: "left" })).toBe("left");
-    expect(resolveRailSide({ detected: null, layout: disabled, nativeSupported: true, lastKnown: null })).toBe("right");
+    expect(resolveRailSide({ unfolded: false, expansionWanted: false, detected: null, layout: disabled, nativeSupported: true, lastKnown: "left" })).toBe("left");
+    expect(resolveRailSide({ unfolded: false, expansionWanted: false, detected: null, layout: disabled, nativeSupported: true, lastKnown: null })).toBe("right");
   });
 
   it("finds no rail without native support or with the bar on and no inset", () => {
-    expect(resolveRailSide({ detected: null, layout: disabled, nativeSupported: false, lastKnown: "left" })).toBeNull();
-    expect(resolveRailSide({ detected: null, layout: automatic, nativeSupported: true, lastKnown: "left" })).toBeNull();
-    expect(resolveRailSide({ detected: null, layout: null, nativeSupported: true, lastKnown: "left" })).toBeNull();
+    expect(resolveRailSide({ unfolded: false, expansionWanted: false, detected: null, layout: disabled, nativeSupported: false, lastKnown: "left" })).toBeNull();
+    expect(resolveRailSide({ unfolded: false, expansionWanted: false, detected: null, layout: automatic, nativeSupported: true, lastKnown: "left" })).toBeNull();
+    expect(resolveRailSide({ unfolded: false, expansionWanted: false, detected: null, layout: null, nativeSupported: true, lastKnown: "left" })).toBeNull();
   });
 });
 
@@ -354,9 +399,9 @@ describe("Restore stays reachable on every native-expanded layout", () => {
   it("keeps a rail side after reload when only the persisted side is known", () => {
     // After a reload while expanded: no inset, bar reported disabled.
     const layout = { edge: "none" as const, behavior: "disabled" as const, occlusions: [] };
-    expect(resolveRailSide({ detected: null, layout, nativeSupported: true, lastKnown: "left" })).toBe("left");
+    expect(resolveRailSide({ unfolded: false, expansionWanted: false, detected: null, layout, nativeSupported: true, lastKnown: "left" })).toBe("left");
     // Fresh storage (e.g. first load on the unfolded screen): still offers Restore.
-    expect(resolveRailSide({ detected: null, layout, nativeSupported: true, lastKnown: null })).toBe("right");
+    expect(resolveRailSide({ unfolded: false, expansionWanted: false, detected: null, layout, nativeSupported: true, lastKnown: null })).toBe("right");
   });
 
   it("a controller created while native is already expanded restores on request", async () => {

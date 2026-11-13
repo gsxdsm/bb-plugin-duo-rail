@@ -932,8 +932,9 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
 
   const sync = () => {
     const reported = readWindowLayout();
-    const windowLayout = sameWindowLayout(reported, getState().windowLayout)
-      ? getState().windowLayout
+    const current = getState();
+    const windowLayout = sameWindowLayout(reported, current.windowLayout)
+      ? current.windowLayout
       : reported;
     const detected = detectRail(probe, windowLayout);
     if (detected !== null && detected !== lastSide) {
@@ -948,6 +949,8 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
       layout: windowLayout,
       nativeSupported,
       lastKnown: lastSide,
+      unfolded: isUnfoldedWindow(window, windowLayout),
+      expansionWanted: current.mode !== "off" && (current.override ?? current.mode === "auto"),
     });
     setState({
       windowLayout,
