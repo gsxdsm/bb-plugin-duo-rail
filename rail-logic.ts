@@ -60,6 +60,34 @@ export function statusStartX(input: {
     : leftmost.x - STATUS_GLYPH_ALLOWANCE;
 }
 
+export function topBandStatusOcclusions(input: {
+  layout: WindowLayout | null;
+  bandHeight: number;
+  viewportWidth: number;
+}): Rect[] {
+  return (input.layout?.occlusions ?? []).filter(
+    (r) =>
+      r.y < input.bandHeight &&
+      r.y + r.height > 0 &&
+      r.x + r.width / 2 > input.viewportWidth / 2,
+  );
+}
+
+export function statusRegionStart(input: {
+  layout: WindowLayout | null;
+  bandHeight: number;
+  viewportWidth: number;
+}): number | null {
+  const guide = statusStartX(input);
+  const leftmost = topBandStatusOcclusions(input).reduce<number | null>(
+    (min, rect) => (min === null || rect.x < min ? rect.x : min),
+    null,
+  );
+  if (guide === null) return leftmost;
+  if (leftmost === null) return guide;
+  return Math.min(guide, leftmost);
+}
+
 /** Occlusions narrower than this are a camera cut-out, not the status pill. */
 export const CAMERA_ONLY_MAX_WIDTH = 100;
 
@@ -423,31 +451,21 @@ export function reachesStatus(box: { left: number; right: number }, statusStart:
   return box.right > statusStart - gap;
 }
 
-/** One top-band header, measured before the top-row styles are applied. */
 export interface TopRowHeaderMeasure {
   left: number;
   right: number;
   top: number;
-  /** Left edge of the title row inside the header. */
   rowLeft: number;
   controlsWidth: number;
   menuWidth: number;
 }
 
-/** What to do with one header that sits in the status row. `clear` leaves it alone. */
 export interface PlannedTopRowHeader {
   mode: "full" | "split" | "clear";
   reserveRight: number;
   titleWidth: number;
 }
 
-/**
- * Per-header unfolded top row. Headers below `band` are ignored. A header that
- * does not reach the time is `clear`. `active` is false when no top-band
- * header needs a reserve, or when any header that reaches the time cannot fit
- * even as a title and menu: the page then stays below the status band.
- * A null `statusStart` uses the viewport's right edge, matching the single-header path.
- */
 export function planTopRowHeaders(input: {
   headers: TopRowHeaderMeasure[];
   statusStart: number | null;
@@ -489,12 +507,11 @@ export function planTopRowHeaders(input: {
     };
   });
   return {
-    active: !blocked && headers.some((header) => header.mode !== "clear"),
+    active: !blocked && headers.length > 0,
     headers,
   };
 }
 
-/** Viewport box. `right` is the right edge, not a CSS `right` inset. */
 export interface ViewportBox {
   top: number;
   right: number;
@@ -502,38 +519,85 @@ export interface ViewportBox {
   height: number;
 }
 
-/**
- * Where to move the split-workspace panel toggle while the top row is active.
- * `null` keeps the toggle's own placement. Coordinates are CSS `top` and `right`
- * relative to `offsetParent`. The toggle box is its unshifted placement.
- */
+export interface StatusRegion {
+  statusStart: number;
+  bandBottom: number;
+  occlusions: Rect[];
+  gap?: number;
+}
+
+export function intersectsStatusRegion(
+  box: { left: number; right: number; top: number; bottom: number },
+  region: StatusRegion,
+): boolean {
+  if (box.right <= box.left || box.bottom <= box.top) return false;
+  const gap = region.gap ?? 8;
+  if (box.right > region.statusStart - gap && box.top < region.bandBottom && box.bottom > 0) return true;
+  for (const rect of region.occlusions) {
+    if (
+      box.right > rect.x - gap &&
+      box.left < rect.x + rect.width &&
+      box.top < rect.y + rect.height &&
+      box.bottom > rect.y
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function statusClearanceTop(
+  box: { left: number; right: number; top: number; bottom: number },
+  region: StatusRegion,
+): number {
+  const gap = region.gap ?? 8;
+  let top = box.right > region.statusStart - gap ? region.bandBottom : 0;
+  for (const rect of region.occlusions) {
+    if (box.right > rect.x - gap && box.left < rect.x + rect.width) {
+      top = Math.max(top, rect.y + rect.height);
+    }
+  }
+  return top;
+}
+
 export function planPanelToggle(input: {
   active: boolean;
   visible: boolean;
   toggle: ViewportBox;
   statusStart: number;
-  statusBottom: number;
+  bandBottom: number;
+  occlusions?: Rect[];
   gap?: number;
   spacer: ViewportBox | null;
   offsetParent: { top: number; right: number };
 }): { top: number; right: number } | null {
   if (!input.active || !input.visible || input.toggle.width <= 0 || input.toggle.height <= 0) return null;
-  const gap = input.gap ?? 8;
-  const toggleBottom = input.toggle.top + input.toggle.height;
-  const intersects =
-    input.toggle.right > input.statusStart - gap &&
-    input.toggle.top < input.statusBottom &&
-    toggleBottom > 0;
-  if (!intersects) return null;
+  const region: StatusRegion = {
+    statusStart: input.statusStart,
+    bandBottom: input.bandBottom,
+    occlusions: input.occlusions ?? [],
+    gap: input.gap,
+  };
+  const toggleBox = {
+    left: input.toggle.right - input.toggle.width,
+    right: input.toggle.right,
+    top: input.toggle.top,
+    bottom: input.toggle.top + input.toggle.height,
+  };
+  if (!intersectsStatusRegion(toggleBox, region)) return null;
   const below = {
-    top: Math.round(input.statusBottom - input.offsetParent.top),
+    top: Math.round(statusClearanceTop(toggleBox, region) - input.offsetParent.top),
     right: Math.round(input.offsetParent.right - input.toggle.right),
   };
   const spacer = input.spacer;
   if (!spacer || spacer.width <= 0 || spacer.height <= 0) return below;
-  const spacerBottom = spacer.top + spacer.height;
-  const spacerClear = spacer.right <= input.statusStart - gap || spacer.top >= input.statusBottom;
-  if (!spacerClear || spacerBottom <= 0) return below;
+  const spacerBox = {
+    left: spacer.right - spacer.width,
+    right: spacer.right,
+    top: spacer.top,
+    bottom: spacer.top + spacer.height,
+  };
+  if (spacerBox.bottom <= 0 || intersectsStatusRegion(spacerBox, region)) return below;
   return {
     top: Math.round(spacer.top - input.offsetParent.top),
     right: Math.round(input.offsetParent.right - spacer.right),

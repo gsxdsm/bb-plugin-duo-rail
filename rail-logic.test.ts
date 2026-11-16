@@ -8,6 +8,8 @@ import {
   planTopRowHeaders,
   reachesStatus,
   statusBottom,
+  statusRegionStart,
+  intersectsStatusRegion,
   placeInLeftRail,
   headerFitsTopRow,
   TOP_ROW_MIN_TITLE,
@@ -761,7 +763,7 @@ describe("planTopRowHeaders", () => {
     expect(plan.headers[0]?.mode).toBe("full");
   });
 
-  it("stays inactive when every top-band header is already clear of the time", () => {
+  it("keeps the top row when every header is already clear of the time", () => {
     const plan = planTopRowHeaders({
       headers: [header(49, 400, 0), header(400, 700, 0)],
       statusStart: 807,
@@ -769,8 +771,58 @@ describe("planTopRowHeaders", () => {
       restoreInRow: false,
       viewportWidth: 951,
     });
-    expect(plan.active).toBe(false);
-    expect(plan.headers.every((item) => item.mode === "clear")).toBe(true);
+    expect(plan.active).toBe(true);
+    expect(plan.headers).toEqual([
+      { mode: "clear", reserveRight: 0, titleWidth: 0 },
+      { mode: "clear", reserveRight: 0, titleWidth: 0 },
+    ]);
+  });
+
+  it("keeps the top row for a single pane beside a right-hand panel", () => {
+    const plan = planTopRowHeaders({
+      headers: [header(49, 551, 0, 65)],
+      statusStart: 807,
+      band: 82,
+      restoreInRow: false,
+      viewportWidth: 951,
+    });
+    expect(plan.active).toBe(true);
+    expect(plan.headers).toEqual([{ mode: "clear", reserveRight: 0, titleWidth: 0 }]);
+  });
+
+  it("reserves the right pane against a pill that starts left of the top bar", () => {
+    const layout = {
+      edge: "none" as const,
+      behavior: "disabled" as const,
+      occlusions: [{ x: 749, y: 0, width: 180, height: 54 }],
+      topBar: { x: 16, y: 0, width: 791, height: 54 },
+    };
+    const measured = statusStartX({ layout, bandHeight: 82, viewportWidth: 951 });
+    const statusStart = statusRegionStart({ layout, bandHeight: 82, viewportWidth: 951 });
+    expect(measured).toBe(807);
+    expect(statusStart).toBe(749);
+    const plan = planTopRowHeaders({
+      headers: [header(49, 499, 0, 65), header(500, 951, 0, 516)],
+      statusStart,
+      band: 82,
+      restoreInRow: false,
+      viewportWidth: 951,
+    });
+    expect(plan.active).toBe(true);
+    expect(plan.headers[0]).toEqual({ mode: "clear", reserveRight: 0, titleWidth: 0 });
+    expect(["full", "split"]).toContain(plan.headers[1]?.mode);
+    expect(plan.headers[1]?.reserveRight).toBeGreaterThanOrEqual(951 - (749 - 8));
+    const region = {
+      statusStart: measured ?? 0,
+      bandBottom: 82,
+      occlusions: layout.occlusions,
+    };
+    expect(intersectsStatusRegion({ left: 739, right: 767, top: 9.5, bottom: 37.5 }, region)).toBe(true);
+    expect(intersectsStatusRegion({ left: 771, right: 799, top: 10, bottom: 38 }, region)).toBe(true);
+    expect(intersectsStatusRegion({ left: 707, right: 735, top: 9.5, bottom: 37.5 }, region)).toBe(false);
+    const rowEnd = 951 - (plan.headers[1]?.reserveRight ?? 0);
+    expect(rowEnd).toBeLessThanOrEqual(741);
+    expect(intersectsStatusRegion({ left: rowEnd - 28, right: rowEnd, top: 10, bottom: 38 }, region)).toBe(false);
   });
 });
 
@@ -784,7 +836,7 @@ describe("planPanelToggle", () => {
       visible: true,
       toggle,
       statusStart: 807,
-      statusBottom: 82,
+      bandBottom: 82,
       spacer: { top: 90, right: 920, width: 28, height: 28 },
       offsetParent,
     })).toEqual({ top: 90, right: 31 });
@@ -796,7 +848,7 @@ describe("planPanelToggle", () => {
       visible: true,
       toggle,
       statusStart: 807,
-      statusBottom: 82,
+      bandBottom: 82,
       spacer: null,
       offsetParent,
     })).toEqual({ top: 82, right: 16 });
@@ -808,7 +860,7 @@ describe("planPanelToggle", () => {
       visible: true,
       toggle,
       statusStart: 807,
-      statusBottom: 82,
+      bandBottom: 82,
       spacer: { top: 10, right: 920, width: 28, height: 28 },
       offsetParent,
     })).toEqual({ top: 82, right: 16 });
@@ -820,7 +872,7 @@ describe("planPanelToggle", () => {
       visible: true,
       toggle: { top: 10, right: 700, width: 28, height: 28 },
       statusStart: 807,
-      statusBottom: 82,
+      bandBottom: 82,
       spacer: null,
       offsetParent,
     })).toBeNull();
@@ -829,7 +881,7 @@ describe("planPanelToggle", () => {
       visible: true,
       toggle,
       statusStart: 807,
-      statusBottom: 82,
+      bandBottom: 82,
       spacer: null,
       offsetParent,
     })).toBeNull();
@@ -838,9 +890,57 @@ describe("planPanelToggle", () => {
       visible: false,
       toggle,
       statusStart: 807,
-      statusBottom: 82,
+      bandBottom: 82,
       spacer: null,
       offsetParent,
     })).toBeNull();
+  });
+
+  it("moves a toggle that sits in a pill left of the top bar off that pill", () => {
+    const occlusions = [{ x: 749, y: 0, width: 180, height: 54 }];
+    expect(planPanelToggle({
+      active: true,
+      visible: true,
+      toggle: { top: 10, right: 799, width: 28, height: 28 },
+      statusStart: 807,
+      bandBottom: 82,
+      occlusions,
+      spacer: { top: 10, right: 799, width: 28, height: 28 },
+      offsetParent,
+    })).toEqual({ top: 54, right: 951 - 799 });
+    expect(planPanelToggle({
+      active: true,
+      visible: true,
+      toggle: { top: 10, right: 799, width: 28, height: 28 },
+      statusStart: 807,
+      bandBottom: 82,
+      occlusions,
+      spacer: { top: 10, right: 741, width: 28, height: 28 },
+      offsetParent,
+    })).toEqual({ top: 10, right: 951 - 741 });
+  });
+
+  it("clears the full band when a short pill does not cover the time", () => {
+    const occlusions = [{ x: 749, y: 0, width: 180, height: 54 }];
+    expect(planPanelToggle({
+      active: true,
+      visible: true,
+      toggle: { top: 10, right: 928, width: 28, height: 28 },
+      statusStart: 807,
+      bandBottom: 82,
+      occlusions,
+      spacer: null,
+      offsetParent,
+    })).toEqual({ top: 82, right: 951 - 928 });
+    expect(planPanelToggle({
+      active: true,
+      visible: true,
+      toggle: { top: 10, right: 928, width: 28, height: 28 },
+      statusStart: 807,
+      bandBottom: 82,
+      occlusions,
+      spacer: { top: 54, right: 920, width: 28, height: 28 },
+      offsetParent,
+    })).toEqual({ top: 82, right: 951 - 928 });
   });
 });

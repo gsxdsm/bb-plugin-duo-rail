@@ -30,7 +30,10 @@ With the rail restored, Expand sits in the side rail, just below the camera
 and status block. The plugin uses the app's top
 bar guide (`topBar`) for where the time starts. Without it, it uses the left
 edge of the reported status pill; if only a small camera cut-out is reported,
-it leaves 160pt for the time and icons.
+it leaves 160pt for the time and icons. When both the guide and a pill are
+reported, the reserved region starts at whichever left edge is farther left.
+The area right of the time stays reserved through the full top band even when
+the pill is shorter.
 
 On the unfolded screen the layout follows Orca: the page uses the top of the
 screen. bb's thread header (title, its "…" menu and controls) and the sidebar's
@@ -39,9 +42,11 @@ time. If the whole header doesn't fit there (for example with the sidebar
 open), only the title and its menu stay in that row and bb's other controls
 drop to the line below. Each split-pane header follows that rule on its own.
 A pane that does not reach the clock keeps its normal title width and gains
-no extra reserve. The window panel toggle stays out of the status bar: it
-sits in the top-right header's spacer when that spacer is clear, and just
-below the status band when it is not. If any pane that reaches the clock
+no extra reserve. The page still uses the top row in that case, including a
+single pane beside a right-hand panel. The window panel toggle stays out of
+the status bar: it sits in the top-right header's spacer when that spacer is
+clear, and just below the status band when it is not. If any pane that reaches
+the clock
 cannot fit even its title and menu, the whole page stays below the status
 band. A panel on the right that reaches the status bar
 (such as Taskboard) starts below it; the chat and sidebar keep the top.

@@ -42,7 +42,9 @@ import {
   NativeRailController,
   placeRestoreInTopBand,
   resolveRailSide,
+  statusRegionStart,
   statusStartX,
+  topBandStatusOcclusions,
   supportsNativeRailExpansion,
   type Rect,
   type Side,
@@ -367,6 +369,12 @@ header[${ATTR_TOP_ROW_HEADER}="full"] {
   padding-right: var(${VAR_ROW_RESERVE}, 0px) !important;
 }
 header[${ATTR_TOP_ROW_HEADER}="full"] [data-testid="app-page-header-content-row"] { flex: 1 1 auto; min-width: 0; }
+header[${ATTR_TOP_ROW_HEADER}="clear"] {
+  height: var(${VAR_ROW_HEIGHT}, var(--bb-app-chrome-row-height, 3rem)) !important;
+  display: flex !important;
+  align-items: center !important;
+}
+header[${ATTR_TOP_ROW_HEADER}="clear"] [data-testid="app-page-header-content-row"] { flex: 1 1 auto; min-width: 0; }
 /* Split: only the title and its "…" menu go up into the status row; bb's
    other controls wrap to a second line below the band, right-aligned. */
 header[${ATTR_TOP_ROW_HEADER}="split"] {
@@ -388,8 +396,6 @@ header[${ATTR_TOP_ROW_HEADER}="split"] [data-testid="app-page-header-content-row
   margin-left: auto !important;
 }
 html[${ATTR_TOP_ROW}] [data-testid="split-workspace-panel-toggle"] {
-  /* Unset variables must keep Tailwind's top-2.5/right-4. An invalid var()
-     would discard those utilities and drop the toggle at its static position. */
   top: var(${VAR_PANEL_TOGGLE_TOP}, 0.625rem) !important;
   right: var(${VAR_PANEL_TOGGLE_RIGHT}, 1rem) !important;
 }
@@ -663,8 +669,7 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
   /**
    * The unfolded top row's geometry, or null when it does not apply: not
    * unfolded (screen size, so the keyboard can't flip it), not expanded
-   * natively, plugin off, or no top-row header fits beside the time.
-   * Headers on the topmost pane row count; a lower pane in a vertical split does not.
+   * natively, plugin off, or bb's header too wide to fit beside the time.
    */
   const topRowGeometry = (s: DuoState) => {
     if (!s.nativeExpanded || s.mode === "off" || s.railSide === null) return null;
@@ -675,7 +680,7 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
     if (rows.length === 0) return null;
     const insetTop = parseFloat(getComputedStyle(probe).paddingTop) || 0;
     const band = Math.max(insetTop, chromeRowHeightPx(root));
-    const statusStart = statusStartX({
+    const statusStart = statusRegionStart({
       layout: s.windowLayout,
       bandHeight: band,
       viewportWidth: window.innerWidth,
@@ -731,7 +736,6 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
     });
     if (!planned.active) return null;
     const headers = planned.headers.flatMap((item, index) => {
-      if (item.mode === "clear") return [];
       const element = elements[index];
       if (!element) return [];
       return [{
@@ -761,12 +765,20 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
     const box = el.getBoundingClientRect();
     const insetTop = parseFloat(getComputedStyle(probe).paddingTop) || 0;
     const band = Math.max(insetTop, chromeRowHeightPx(root));
-    const statusStart =
-      statusStartX({
-        layout: s.windowLayout,
-        bandHeight: band,
+    const regionInput = {
+      layout: s.windowLayout,
+      bandHeight: band,
+      viewportWidth: window.innerWidth,
+    };
+    const statusStart = statusRegionStart(regionInput) ?? window.innerWidth;
+    const bandBottom = Math.max(
+      band,
+      statusBottom({
+        occlusions: s.windowLayout?.occlusions ?? [],
         viewportWidth: window.innerWidth,
-      }) ?? window.innerWidth;
+        bandHeight: band,
+      }),
+    );
     const marked = Array.from(
       document.querySelectorAll<HTMLElement>(`header[${ATTR_TOP_ROW_HEADER}]`),
     );
@@ -793,11 +805,8 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
       visible: box.width > 0 && box.height > 0,
       toggle: { top: box.top, right: box.right, width: box.width, height: box.height },
       statusStart,
-      statusBottom: statusBottom({
-        occlusions: s.windowLayout?.occlusions ?? [],
-        viewportWidth: window.innerWidth,
-        bandHeight: band,
-      }),
+      bandBottom,
+      occlusions: topBandStatusOcclusions(regionInput),
       spacer:
         spacerBox && spacerBox.width > 0 && spacerBox.height > 0
           ? { top: spacerBox.top, right: spacerBox.right, width: spacerBox.width, height: spacerBox.height }
@@ -820,12 +829,17 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
     const insetTop = parseFloat(getComputedStyle(probe).paddingTop) || 0;
     const band = Math.max(insetTop, chromeRowHeightPx(root));
     const start =
-      statusStartX({ layout: s.windowLayout, bandHeight: band, viewportWidth: window.innerWidth }) ??
+      statusRegionStart({ layout: s.windowLayout, bandHeight: band, viewportWidth: window.innerWidth }) ??
       window.innerWidth;
-    root.style.setProperty(
-      VAR_STATUS_BOTTOM,
-      `${statusBottom({ occlusions: s.windowLayout?.occlusions ?? [], viewportWidth: window.innerWidth, bandHeight: band })}px`,
+    const bandBottom = Math.max(
+      band,
+      statusBottom({
+        occlusions: s.windowLayout?.occlusions ?? [],
+        viewportWidth: window.innerWidth,
+        bandHeight: band,
+      }),
     );
+    root.style.setProperty(VAR_STATUS_BOTTOM, `${bandBottom}px`);
     const panels = Array.from(
       document.querySelectorAll<HTMLElement>("[data-app-content-shell] aside[data-surface-tone]"),
     );
