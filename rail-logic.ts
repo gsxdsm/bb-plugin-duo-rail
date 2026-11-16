@@ -423,6 +423,123 @@ export function reachesStatus(box: { left: number; right: number }, statusStart:
   return box.right > statusStart - gap;
 }
 
+/** One top-band header, measured before the top-row styles are applied. */
+export interface TopRowHeaderMeasure {
+  left: number;
+  right: number;
+  top: number;
+  /** Left edge of the title row inside the header. */
+  rowLeft: number;
+  controlsWidth: number;
+  menuWidth: number;
+}
+
+/** What to do with one header that sits in the status row. `clear` leaves it alone. */
+export interface PlannedTopRowHeader {
+  mode: "full" | "split" | "clear";
+  reserveRight: number;
+  titleWidth: number;
+}
+
+/**
+ * Per-header unfolded top row. Headers below `band` are ignored. A header that
+ * does not reach the time is `clear`. `active` is false when no top-band
+ * header needs a reserve, or when any header that reaches the time cannot fit
+ * even as a title and menu: the page then stays below the status band.
+ * A null `statusStart` uses the viewport's right edge, matching the single-header path.
+ */
+export function planTopRowHeaders(input: {
+  headers: TopRowHeaderMeasure[];
+  statusStart: number | null;
+  band: number;
+  restoreInRow: boolean;
+  restoreSize?: number;
+  gap?: number;
+  headerPad?: number;
+  viewportWidth: number;
+}): { active: boolean; headers: PlannedTopRowHeader[] } {
+  const gap = input.gap ?? 8;
+  const headerPad = input.headerPad ?? 16;
+  const restoreSize = input.restoreSize ?? 36;
+  const statusStart = input.statusStart ?? input.viewportWidth;
+  const topBand = input.headers.filter((header) => header.top < input.band);
+  const restoreLeft = statusStart - gap - restoreSize;
+  let blocked = false;
+  const headers = topBand.map((header) => {
+    if (!reachesStatus(header, statusStart, gap)) {
+      return { mode: "clear" as const, reserveRight: 0, titleWidth: 0 };
+    }
+    let rowEnd = Math.min(statusStart - gap, header.right - headerPad);
+    if (input.restoreInRow) rowEnd = Math.min(rowEnd, restoreLeft);
+    const mode = chooseTopRowMode({
+      rowLeft: header.rowLeft,
+      rowEnd,
+      controlsWidth: header.controlsWidth,
+      menuWidth: header.menuWidth,
+      gap,
+    });
+    if (mode === null) {
+      blocked = true;
+      return { mode: "clear" as const, reserveRight: 0, titleWidth: 0 };
+    }
+    return {
+      mode,
+      reserveRight: Math.max(headerPad, Math.round(header.right - rowEnd)),
+      titleWidth: Math.max(0, Math.floor(rowEnd - header.rowLeft)),
+    };
+  });
+  return {
+    active: !blocked && headers.some((header) => header.mode !== "clear"),
+    headers,
+  };
+}
+
+/** Viewport box. `right` is the right edge, not a CSS `right` inset. */
+export interface ViewportBox {
+  top: number;
+  right: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Where to move the split-workspace panel toggle while the top row is active.
+ * `null` keeps the toggle's own placement. Coordinates are CSS `top` and `right`
+ * relative to `offsetParent`. The toggle box is its unshifted placement.
+ */
+export function planPanelToggle(input: {
+  active: boolean;
+  visible: boolean;
+  toggle: ViewportBox;
+  statusStart: number;
+  statusBottom: number;
+  gap?: number;
+  spacer: ViewportBox | null;
+  offsetParent: { top: number; right: number };
+}): { top: number; right: number } | null {
+  if (!input.active || !input.visible || input.toggle.width <= 0 || input.toggle.height <= 0) return null;
+  const gap = input.gap ?? 8;
+  const toggleBottom = input.toggle.top + input.toggle.height;
+  const intersects =
+    input.toggle.right > input.statusStart - gap &&
+    input.toggle.top < input.statusBottom &&
+    toggleBottom > 0;
+  if (!intersects) return null;
+  const below = {
+    top: Math.round(input.statusBottom - input.offsetParent.top),
+    right: Math.round(input.offsetParent.right - input.toggle.right),
+  };
+  const spacer = input.spacer;
+  if (!spacer || spacer.width <= 0 || spacer.height <= 0) return below;
+  const spacerBottom = spacer.top + spacer.height;
+  const spacerClear = spacer.right <= input.statusStart - gap || spacer.top >= input.statusBottom;
+  if (!spacerClear || spacerBottom <= 0) return below;
+  return {
+    top: Math.round(spacer.top - input.offsetParent.top),
+    right: Math.round(input.offsetParent.right - spacer.right),
+  };
+}
+
 
 /**
  * One step of the keyboard freeze. The baseline is the window size before

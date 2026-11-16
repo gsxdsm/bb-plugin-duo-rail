@@ -37,7 +37,13 @@ screen. bb's thread header (title, its "…" menu and controls) and the sidebar'
 header share the clock's row, vertically centred on it, and stop before the
 time. If the whole header doesn't fit there (for example with the sidebar
 open), only the title and its menu stay in that row and bb's other controls
-drop to the line below. A panel on the right that reaches the status bar
+drop to the line below. Each split-pane header follows that rule on its own.
+A pane that does not reach the clock keeps its normal title width and gains
+no extra reserve. The window panel toggle stays out of the status bar: it
+sits in the top-right header's spacer when that spacer is clear, and just
+below the status band when it is not. If any pane that reaches the clock
+cannot fit even its title and menu, the whole page stays below the status
+band. A panel on the right that reaches the status bar
 (such as Taskboard) starts below it; the chat and sidebar keep the top.
 Restore sits in the left side rail just above bb's Settings button, with a
 small 16px icon and a 36pt touch area; the rail's icon list is shortened by

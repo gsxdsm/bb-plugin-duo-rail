@@ -4,6 +4,8 @@ import {
   CAMERA_ONLY_MAX_WIDTH,
   computeTopRow,
   stepKeyboardFreeze,
+  planPanelToggle,
+  planTopRowHeaders,
   reachesStatus,
   statusBottom,
   placeInLeftRail,
@@ -617,5 +619,228 @@ describe("stepKeyboardFreeze", () => {
 
   it("focus without a shrink doesn't freeze", () => {
     expect(run([{ w: 951, h: 669, focused: false }, { w: 951, h: 669, focused: true }])).toEqual([false, false]);
+  });
+});
+
+describe("planTopRowHeaders", () => {
+  const guide = {
+    edge: "none" as const,
+    behavior: "disabled" as const,
+    occlusions: [{ x: 807, y: 0, width: 144, height: 82 }],
+    topBar: { x: 16, y: 26, width: 791, height: 44 },
+  };
+  const pill = {
+    edge: "none" as const,
+    behavior: "disabled" as const,
+    occlusions: [{ x: 749, y: 0, width: 180, height: 54 }],
+    topBar: null,
+  };
+  const header = (
+    left: number,
+    right: number,
+    top: number,
+    rowLeft = left + 16,
+    controlsWidth = 180,
+    menuWidth = 28,
+  ) => ({ left, right, top, rowLeft, controlsWidth, menuWidth });
+
+  it("keeps the left pane clear and reserves the right pane on the measured top bar", () => {
+    const statusStart = statusStartX({ layout: guide, bandHeight: 82, viewportWidth: 951 }) ?? 0;
+    const plan = planTopRowHeaders({
+      headers: [header(49, 499, 0, 65), header(500, 951, 0, 516)],
+      statusStart,
+      band: 82,
+      restoreInRow: false,
+      viewportWidth: 951,
+    });
+    expect(plan.active).toBe(true);
+    expect(plan.headers[0]).toEqual({ mode: "clear", reserveRight: 0, titleWidth: 0 });
+    expect(["full", "split"]).toContain(plan.headers[1]?.mode);
+    expect(plan.headers[1]?.reserveRight).toBeGreaterThanOrEqual(951 - (statusStart - 8));
+  });
+
+  it("uses a Live Activity pill the same way when the top bar guide is absent", () => {
+    const statusStart = statusStartX({ layout: pill, bandHeight: 82, viewportWidth: 951 }) ?? 0;
+    const plan = planTopRowHeaders({
+      headers: [header(49, 499, 0, 65), header(500, 951, 0, 516)],
+      statusStart,
+      band: 82,
+      restoreInRow: false,
+      viewportWidth: 951,
+    });
+    expect(statusStart).toBe(749);
+    expect(plan.active).toBe(true);
+    expect(plan.headers[0]?.mode).toBe("clear");
+    expect(["full", "split"]).toContain(plan.headers[1]?.mode);
+    expect(plan.headers[1]?.reserveRight).toBeGreaterThanOrEqual(951 - (statusStart - 8));
+  });
+
+  it("plans three top-row panes from geometry alone", () => {
+    const plan = planTopRowHeaders({
+      headers: [header(49, 300, 0), header(300, 600, 0), header(600, 951, 0, 616)],
+      statusStart: 807,
+      band: 82,
+      restoreInRow: false,
+      viewportWidth: 951,
+    });
+    expect(plan.active).toBe(true);
+    expect(plan.headers.map((item) => item.mode)).toEqual(["clear", "clear", "split"]);
+    expect(plan.headers[2]?.reserveRight).toBeGreaterThanOrEqual(951 - (807 - 8));
+  });
+
+  it("follows header geometry when the reaching pane is listed first", () => {
+    const plan = planTopRowHeaders({
+      headers: [header(600, 951, 0, 616), header(49, 300, 0)],
+      statusStart: 807,
+      band: 82,
+      restoreInRow: false,
+      viewportWidth: 951,
+    });
+    expect(plan.headers.map((item) => item.mode)).toEqual(["split", "clear"]);
+  });
+
+  it("drops the whole page when a reaching header cannot split", () => {
+    const plan = planTopRowHeaders({
+      headers: [header(49, 400, 0), header(760, 951, 0, 790, 400, 80)],
+      statusStart: 807,
+      band: 82,
+      restoreInRow: false,
+      viewportWidth: 951,
+    });
+    expect(plan.active).toBe(false);
+  });
+
+  it("ignores a header below the status band", () => {
+    const plan = planTopRowHeaders({
+      headers: [header(49, 951, 0, 65), header(49, 951, 400, 65)],
+      statusStart: 807,
+      band: 82,
+      restoreInRow: false,
+      viewportWidth: 951,
+    });
+    expect(plan.headers).toHaveLength(1);
+    expect(plan.headers[0]?.mode).toBe("full");
+    expect(plan.active).toBe(true);
+  });
+
+  it("reserves a maximized pane that covers the clock", () => {
+    const plan = planTopRowHeaders({
+      headers: [header(49, 951, 0, 65)],
+      statusStart: 807,
+      band: 82,
+      restoreInRow: false,
+      viewportWidth: 951,
+    });
+    expect(plan.active).toBe(true);
+    expect(plan.headers[0]?.mode).toBe("full");
+    expect(plan.headers[0]?.reserveRight).toBeGreaterThanOrEqual(951 - (807 - 8));
+  });
+
+  it("reserves Restore only on a header that reaches the time", () => {
+    const plan = planTopRowHeaders({
+      headers: [header(49, 499, 0, 65), header(500, 951, 0, 516)],
+      statusStart: 807,
+      band: 82,
+      restoreInRow: true,
+      restoreSize: 36,
+      viewportWidth: 951,
+    });
+    expect(plan.headers[0]).toEqual({ mode: "clear", reserveRight: 0, titleWidth: 0 });
+    expect(plan.headers[1]?.reserveRight).toBe(951 - (807 - 8 - 36));
+  });
+
+  it("treats an unknown status start as the viewport's right edge", () => {
+    const plan = planTopRowHeaders({
+      headers: [header(49, 951, 0, 65)],
+      statusStart: null,
+      band: 82,
+      restoreInRow: false,
+      viewportWidth: 951,
+    });
+    expect(plan.active).toBe(true);
+    expect(plan.headers[0]?.mode).toBe("full");
+  });
+
+  it("stays inactive when every top-band header is already clear of the time", () => {
+    const plan = planTopRowHeaders({
+      headers: [header(49, 400, 0), header(400, 700, 0)],
+      statusStart: 807,
+      band: 82,
+      restoreInRow: false,
+      viewportWidth: 951,
+    });
+    expect(plan.active).toBe(false);
+    expect(plan.headers.every((item) => item.mode === "clear")).toBe(true);
+  });
+});
+
+describe("planPanelToggle", () => {
+  const offsetParent = { top: 0, right: 951 };
+  const toggle = { top: 10, right: 935, width: 28, height: 28 };
+
+  it("aligns the toggle to a spacer that is already clear of the status region", () => {
+    expect(planPanelToggle({
+      active: true,
+      visible: true,
+      toggle,
+      statusStart: 807,
+      statusBottom: 82,
+      spacer: { top: 90, right: 920, width: 28, height: 28 },
+      offsetParent,
+    })).toEqual({ top: 90, right: 31 });
+  });
+
+  it("places the toggle below the status band when no spacer is found", () => {
+    expect(planPanelToggle({
+      active: true,
+      visible: true,
+      toggle,
+      statusStart: 807,
+      statusBottom: 82,
+      spacer: null,
+      offsetParent,
+    })).toEqual({ top: 82, right: 16 });
+  });
+
+  it("places the toggle below the status band when the spacer is still inside it", () => {
+    expect(planPanelToggle({
+      active: true,
+      visible: true,
+      toggle,
+      statusStart: 807,
+      statusBottom: 82,
+      spacer: { top: 10, right: 920, width: 28, height: 28 },
+      offsetParent,
+    })).toEqual({ top: 82, right: 16 });
+  });
+
+  it("leaves a toggle that is already clear, hidden, or inactive where it is", () => {
+    expect(planPanelToggle({
+      active: true,
+      visible: true,
+      toggle: { top: 10, right: 700, width: 28, height: 28 },
+      statusStart: 807,
+      statusBottom: 82,
+      spacer: null,
+      offsetParent,
+    })).toBeNull();
+    expect(planPanelToggle({
+      active: false,
+      visible: true,
+      toggle,
+      statusStart: 807,
+      statusBottom: 82,
+      spacer: null,
+      offsetParent,
+    })).toBeNull();
+    expect(planPanelToggle({
+      active: true,
+      visible: false,
+      toggle,
+      statusStart: 807,
+      statusBottom: 82,
+      spacer: null,
+      offsetParent,
+    })).toBeNull();
   });
 });

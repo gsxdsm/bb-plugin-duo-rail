@@ -32,6 +32,12 @@ restore automatic expansion or a saved expanded choice before a side inset
 appears. An explicit restored choice stays restored. Devices without rail
 history keep the normal layout until a rail is detected.
 
+On the unfolded screen, each split-pane header shares the status row and stops
+before the clock. A pane that does not reach the clock keeps its normal
+layout. The window panel toggle stays clear of the status bar. If any pane
+that reaches the clock cannot fit, the page uses the normal layout below the
+status band.
+
 ## Install
 
 ```

@@ -31,12 +31,13 @@ import {
   useSettings,
 } from "@get-bb/plugin-sdk/app";
 import {
-  chooseTopRowMode,
   computeTopRow,
   isIOSWebKit,
   isUnfoldedWindow,
   stepKeyboardFreeze,
   reachesStatus,
+  planPanelToggle,
+  planTopRowHeaders,
   statusBottom,
   NativeRailController,
   placeRestoreInTopBand,
@@ -79,8 +80,11 @@ const VAR_CAMERA = "--bb-duo-camera-height";
 const VAR_SIDE = "--bb-duo-side-inset";
 /** Unfolded + status bar at the top: bb's thread header moves up into the status row. */
 const ATTR_TOP_ROW = "data-bb-duo-top-row";
+const ATTR_TOP_ROW_HEADER = "data-bb-duo-top-row-header";
 const VAR_ROW_HEIGHT = "--bb-duo-top-row-height";
 const VAR_ROW_RESERVE = "--bb-duo-top-row-reserve";
+const VAR_PANEL_TOGGLE_TOP = "--bb-duo-panel-toggle-top";
+const VAR_PANEL_TOGGLE_RIGHT = "--bb-duo-panel-toggle-right";
 /** Split mode: the title group's width in the status row, and the header's two-line height. */
 const VAR_TITLE_WIDTH = "--bb-duo-top-row-title";
 const VAR_SPLIT_HEIGHT = "--bb-duo-top-row-split";
@@ -356,32 +360,38 @@ html[${ATTR_TOP_ROW}] [data-testid="app-sidebar-trigger-overlay"] { top: var(${V
 html[${ATTR_TOP_ROW}] [${ATTR_STATUS_CLEAR}] { padding-top: var(${VAR_STATUS_BOTTOM}, 0px) !important; }
 html[${ATTR_LEFT_SLOT}] [data-testid="app-page-header-content-row"] { padding-left: var(${VAR_ROW_PAD_LEFT}) !important; }
 [${ATTR_RAIL_ROOM}] { margin-bottom: ${ROW_TOGGLE_SIZE + 8}px !important; }
-html[${ATTR_TOP_ROW}="full"] [data-app-content-shell] header:has([data-testid="app-page-header-content-row"]) {
+header[${ATTR_TOP_ROW_HEADER}="full"] {
   height: var(${VAR_ROW_HEIGHT}, var(--bb-app-chrome-row-height, 3rem)) !important;
   display: flex !important;
   align-items: center !important;
   padding-right: var(${VAR_ROW_RESERVE}, 0px) !important;
 }
-html[${ATTR_TOP_ROW}="full"] [data-app-content-shell] header [data-testid="app-page-header-content-row"] { flex: 1 1 auto; min-width: 0; }
+header[${ATTR_TOP_ROW_HEADER}="full"] [data-testid="app-page-header-content-row"] { flex: 1 1 auto; min-width: 0; }
 /* Split: only the title and its "…" menu go up into the status row; bb's
    other controls wrap to a second line below the band, right-aligned. */
-html[${ATTR_TOP_ROW}="split"] [data-app-content-shell] header:has([data-testid="app-page-header-content-row"]) {
+header[${ATTR_TOP_ROW_HEADER}="split"] {
   height: var(${VAR_SPLIT_HEIGHT}) !important;
 }
-html[${ATTR_TOP_ROW}="split"] [data-app-content-shell] header [data-testid="app-page-header-content-row"] {
+header[${ATTR_TOP_ROW_HEADER}="split"] [data-testid="app-page-header-content-row"] {
   height: auto !important;
   flex-wrap: wrap !important;
   align-content: flex-start !important;
   row-gap: 0 !important;
 }
-html[${ATTR_TOP_ROW}="split"] [data-app-content-shell] header [data-testid="app-page-header-content-row"] > :first-child {
+header[${ATTR_TOP_ROW_HEADER}="split"] [data-testid="app-page-header-content-row"] > :first-child {
   flex: 0 0 var(${VAR_TITLE_WIDTH}) !important;
   max-width: var(${VAR_TITLE_WIDTH}) !important;
   height: var(${VAR_ROW_HEIGHT}) !important;
 }
-html[${ATTR_TOP_ROW}="split"] [data-app-content-shell] header [data-testid="app-page-header-content-row"] > :last-child {
+header[${ATTR_TOP_ROW_HEADER}="split"] [data-testid="app-page-header-content-row"] > :last-child {
   height: var(--bb-app-chrome-row-height, 3rem) !important;
   margin-left: auto !important;
+}
+html[${ATTR_TOP_ROW}] [data-testid="split-workspace-panel-toggle"] {
+  /* Unset variables must keep Tailwind's top-2.5/right-4. An invalid var()
+     would discard those utilities and drop the toggle at its static position. */
+  top: var(${VAR_PANEL_TOGGLE_TOP}, 0.625rem) !important;
+  right: var(${VAR_PANEL_TOGGLE_RIGHT}, 1rem) !important;
 }
 /* Restore sits in that row or the left rail like one of bb's icon buttons. */
 html[${ATTR_TOP_ROW}] .bb-duo-toggle,
@@ -560,11 +570,26 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
   document.body.appendChild(cap);
 
   /** Centres the toggle in the rail, just below the camera block. */
+  const clearHeaderTopRow = (el: HTMLElement) => {
+    el.removeAttribute(ATTR_TOP_ROW_HEADER);
+    el.style.removeProperty(VAR_ROW_RESERVE);
+    el.style.removeProperty(VAR_TITLE_WIDTH);
+    el.style.removeProperty(VAR_SPLIT_HEIGHT);
+  };
+  const clearPanelToggleShift = () => {
+    const el = document.querySelector<HTMLElement>('[data-testid="split-workspace-panel-toggle"]');
+    el?.style.removeProperty(VAR_PANEL_TOGGLE_TOP);
+    el?.style.removeProperty(VAR_PANEL_TOGGLE_RIGHT);
+  };
   const clearTopRow = () => {
     root.removeAttribute(ATTR_TOP_ROW);
     for (const name of [VAR_ROW_HEIGHT, VAR_ROW_RESERVE, VAR_TITLE_WIDTH, VAR_SPLIT_HEIGHT, VAR_ROW_OFFSET]) {
       root.style.removeProperty(name);
     }
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>(`[${ATTR_TOP_ROW_HEADER}]`))) {
+      clearHeaderTopRow(el);
+    }
+    clearPanelToggleShift();
   };
 
   /**
@@ -627,65 +652,161 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
 
 
 
+  const restoreSitsBesideSidebar = () => {
+    const trigger = document.querySelector<HTMLElement>(
+      '[data-testid="app-sidebar-trigger-overlay"] [data-sidebar="trigger"]',
+    );
+    const box = trigger?.getBoundingClientRect();
+    return !!box && box.width > 0;
+  };
+
   /**
    * The unfolded top row's geometry, or null when it does not apply: not
    * unfolded (screen size, so the keyboard can't flip it), not expanded
-   * natively, plugin off, or bb's header too wide to fit beside the time.
+   * natively, plugin off, or no top-row header fits beside the time.
+   * Headers on the topmost pane row count; a lower pane in a vertical split does not.
    */
   const topRowGeometry = (s: DuoState) => {
     if (!s.nativeExpanded || s.mode === "off" || s.railSide === null) return null;
     if (!isUnfoldedWindow(window, s.windowLayout)) return null;
-    const row = document.querySelector<HTMLElement>('[data-testid="app-page-header-content-row"]');
-    if (!row) return null;
+    const rows = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-testid="app-page-header-content-row"]'),
+    );
+    if (rows.length === 0) return null;
     const insetTop = parseFloat(getComputedStyle(probe).paddingTop) || 0;
+    const band = Math.max(insetTop, chromeRowHeightPx(root));
+    const statusStart = statusStartX({
+      layout: s.windowLayout,
+      bandHeight: band,
+      viewportWidth: window.innerWidth,
+    });
+    const railSpot = leftRailSpot(s);
     const geometry = computeTopRow({
       insetTop,
       chromeRowHeight: chromeRowHeightPx(root),
       viewportWidth: window.innerWidth,
-      statusStart: statusStartX({
-        layout: s.windowLayout,
-        bandHeight: Math.max(insetTop, chromeRowHeightPx(root)),
-        viewportWidth: window.innerWidth,
-      }),
+      statusStart,
       size: ROW_TOGGLE_SIZE,
-      railToggle: leftRailSpot(s),
+      railToggle: railSpot,
     });
-    // bb's row: the title group (title + "…" Thread actions) first, then a
-    // fixed-width group of secondary controls. The title shrinks.
-    const titleGroup = row.firstElementChild as HTMLElement | null;
-    const controls = row.lastElementChild as HTMLElement | null;
-    const menu =
-      titleGroup?.querySelector<HTMLElement>('button[aria-label="Thread actions"]') ??
-      (titleGroup ? Array.from(titleGroup.querySelectorAll<HTMLElement>("button")).at(-1) ?? null : null);
-    const rowLeft = row.getBoundingClientRect().left;
-    const header = row.closest("header") ?? row;
-    const headerRight = header.getBoundingClientRect().right;
+    const parsed: Array<{ row: HTMLElement; header: HTMLElement; box: DOMRect }> = [];
+    let topMost = Infinity;
+    for (const row of rows) {
+      const header = row.closest("header");
+      if (!header) continue;
+      const box = header.getBoundingClientRect();
+      if (box.width <= 0) continue;
+      topMost = Math.min(topMost, box.top);
+      parsed.push({ row, header, box });
+    }
+    const candidates = parsed.filter((item) => item.box.top <= topMost + 1);
+    if (candidates.length === 0) return null;
     const headerPad = 16; // bb's px-4
+    const elements: HTMLElement[] = [];
+    const measures = candidates.map((item) => {
+      const titleGroup = item.row.firstElementChild as HTMLElement | null;
+      const controls = item.row.lastElementChild as HTMLElement | null;
+      const menu =
+        titleGroup?.querySelector<HTMLElement>('button[aria-label="Thread actions"]') ??
+        (titleGroup ? Array.from(titleGroup.querySelectorAll<HTMLElement>("button")).at(-1) ?? null : null);
+      elements.push(item.header);
+      return {
+        left: item.box.left,
+        right: item.box.right,
+        top: item.box.top < band ? item.box.top : 0,
+        rowLeft: item.row.getBoundingClientRect().left,
+        controlsWidth:
+          controls && controls !== titleGroup ? controls.getBoundingClientRect().width : 0,
+        menuWidth: menu?.getBoundingClientRect().width ?? 32,
+      };
+    });
+    const planned = planTopRowHeaders({
+      headers: measures,
+      statusStart,
+      band,
+      restoreInRow: railSpot === null && !restoreSitsBesideSidebar(),
+      restoreSize: ROW_TOGGLE_SIZE,
+      headerPad,
+      viewportWidth: window.innerWidth,
+    });
+    if (!planned.active) return null;
+    const headers = planned.headers.flatMap((item, index) => {
+      if (item.mode === "clear") return [];
+      const element = elements[index];
+      if (!element) return [];
+      return [{
+        element,
+        mode: item.mode,
+        reserveRight: item.reserveRight,
+        titleWidth: item.titleWidth,
+      }];
+    });
+    if (headers.length === 0) return null;
+    return {
+      rowHeight: geometry.rowHeight,
+      splitHeight: geometry.rowHeight + chromeRowHeightPx(root),
+      rowOffset: Math.max(0, Math.round((geometry.rowHeight - chromeRowHeightPx(root)) / 2)),
+      toggle: geometry.toggle,
+      headers,
+    };
+  };
+
+  let lastTopRow: ReturnType<typeof topRowGeometry> = null;
+
+  const placePanelToggle = (s: DuoState, active: boolean) => {
+    const el = document.querySelector<HTMLElement>('[data-testid="split-workspace-panel-toggle"]');
+    if (!el) return;
+    clearPanelToggleShift();
+    if (!active) return;
+    const box = el.getBoundingClientRect();
+    const insetTop = parseFloat(getComputedStyle(probe).paddingTop) || 0;
+    const band = Math.max(insetTop, chromeRowHeightPx(root));
     const statusStart =
       statusStartX({
         layout: s.windowLayout,
-        bandHeight: Math.max(insetTop, chromeRowHeightPx(root)),
+        bandHeight: band,
         viewportWidth: window.innerWidth,
       }) ?? window.innerWidth;
-    // The row ends before the time, or at the header's own edge when that comes
-    // first (a panel open on the right). If bb's controls don't fit beside the
-    // title there, they drop to the second line ("split").
-    const rowEnd = Math.min(statusStart - 8, headerRight - headerPad);
-    const mode = chooseTopRowMode({
-      rowLeft,
-      rowEnd,
-      controlsWidth:
-        controls && controls !== titleGroup ? controls.getBoundingClientRect().width : 0,
-      menuWidth: menu?.getBoundingClientRect().width ?? 32,
+    const marked = Array.from(
+      document.querySelectorAll<HTMLElement>(`header[${ATTR_TOP_ROW_HEADER}]`),
+    );
+    let topRight: HTMLElement | null = null;
+    let topRightEdge = -Infinity;
+    for (const header of marked) {
+      const edge = header.getBoundingClientRect().right;
+      if (edge > topRightEdge) {
+        topRight = header;
+        topRightEdge = edge;
+      }
+    }
+    const trailing = topRight
+      ?.querySelector('[data-testid="app-page-header-content-row"]')
+      ?.lastElementChild;
+    const spacerEl = trailing
+      ? Array.from(trailing.querySelectorAll<HTMLElement>("span[aria-hidden]")).at(-1) ?? null
+      : null;
+    const spacerBox = spacerEl?.getBoundingClientRect();
+    const parent = el.offsetParent instanceof HTMLElement ? el.offsetParent : document.documentElement;
+    const parentBox = parent.getBoundingClientRect();
+    const planned = planPanelToggle({
+      active: true,
+      visible: box.width > 0 && box.height > 0,
+      toggle: { top: box.top, right: box.right, width: box.width, height: box.height },
+      statusStart,
+      statusBottom: statusBottom({
+        occlusions: s.windowLayout?.occlusions ?? [],
+        viewportWidth: window.innerWidth,
+        bandHeight: band,
+      }),
+      spacer:
+        spacerBox && spacerBox.width > 0 && spacerBox.height > 0
+          ? { top: spacerBox.top, right: spacerBox.right, width: spacerBox.width, height: spacerBox.height }
+          : null,
+      offsetParent: { top: parentBox.top, right: parentBox.right },
     });
-    if (mode === null) return null;
-    return {
-      ...geometry,
-      mode,
-      reserveRight: Math.max(headerPad, Math.round(headerRight - rowEnd)),
-      titleWidth: Math.max(0, Math.floor(rowEnd - rowLeft)),
-      splitHeight: geometry.rowHeight + chromeRowHeightPx(root),
-    };
+    if (!planned) return;
+    el.style.setProperty(VAR_PANEL_TOGGLE_TOP, `${planned.top}px`);
+    el.style.setProperty(VAR_PANEL_TOGGLE_RIGHT, `${planned.right}px`);
   };
 
   /** Marks right-hand panels that reach the status region; clears the rest. */
@@ -783,16 +904,13 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
         bandHeight: Math.max(insetTop, chromeRowHeightPx(root)),
         viewportWidth: window.innerWidth,
       });
-      const row = root.hasAttribute(ATTR_TOP_ROW) ? topRowGeometry(s) : null;
+      const row = root.hasAttribute(ATTR_TOP_ROW) ? lastTopRow : null;
       if (row) {
         root.style.setProperty(VAR_ROW_HEIGHT, `${row.rowHeight}px`);
-        root.style.setProperty(VAR_ROW_RESERVE, `${row.reserveRight}px`);
-        root.style.setProperty(VAR_TITLE_WIDTH, `${row.titleWidth}px`);
+        root.style.removeProperty(VAR_ROW_RESERVE);
+        root.style.removeProperty(VAR_TITLE_WIDTH);
         root.style.setProperty(VAR_SPLIT_HEIGHT, `${row.splitHeight}px`);
-        root.style.setProperty(
-          VAR_ROW_OFFSET,
-          `${Math.max(0, Math.round((row.rowHeight - chromeRowHeightPx(root)) / 2))}px`,
-        );
+        root.style.setProperty(VAR_ROW_OFFSET, `${row.rowOffset}px`);
         const slot = leftRailSpot(s) ? null : slotBesideSidebarToggle();
         if (slot) {
           toggle.setAttribute("data-compact", "");
@@ -911,8 +1029,27 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
     root.style.setProperty(VAR_CAMERA, `${railBlockHeight(s)}px`);
     root.style.setProperty(VAR_SIDE, `${s.sideInset}px`);
     const topRow = topRowGeometry(s);
-    if (topRow) root.setAttribute(ATTR_TOP_ROW, topRow.mode);
-    else clearTopRow();
+    if (topRow) {
+      lastTopRow = topRow;
+      root.setAttribute(ATTR_TOP_ROW, "");
+      root.style.setProperty(VAR_ROW_HEIGHT, `${topRow.rowHeight}px`);
+      root.style.setProperty(VAR_SPLIT_HEIGHT, `${topRow.splitHeight}px`);
+      root.style.setProperty(VAR_ROW_OFFSET, `${topRow.rowOffset}px`);
+      const live = new Set(topRow.headers.map((header) => header.element));
+      for (const el of Array.from(document.querySelectorAll<HTMLElement>(`[${ATTR_TOP_ROW_HEADER}]`))) {
+        if (!live.has(el)) clearHeaderTopRow(el);
+      }
+      for (const header of topRow.headers) {
+        header.element.setAttribute(ATTR_TOP_ROW_HEADER, header.mode);
+        header.element.style.setProperty(VAR_ROW_RESERVE, `${header.reserveRight}px`);
+        header.element.style.setProperty(VAR_TITLE_WIDTH, `${header.titleWidth}px`);
+        header.element.style.setProperty(VAR_SPLIT_HEIGHT, `${topRow.splitHeight}px`);
+      }
+      placePanelToggle(s, true);
+    } else {
+      lastTopRow = null;
+      clearTopRow();
+    }
     clearPanelsFromStatus(s, topRow !== null);
 
     toggle.hidden = s.railSide === null || s.mode === "off";
@@ -992,32 +1129,55 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
   // The header row and bb's sidebar toggle mount (and change size) after this
   // script, as threads load and the sidebar opens or closes.
   const shellObserver = new ResizeObserver(() => measure());
-  const observed = new Map<string, Element>();
+  const observed = new Set<Element>();
   const OBSERVE = [
     "[data-app-content-shell]",
+    'header:has([data-testid="app-page-header-content-row"])',
     '[data-testid="app-page-header-content-row"]',
     // The title group and bb's controls render after the row: their widths
     // decide between the full and split top row.
     '[data-testid="app-page-header-content-row"] > :first-child',
     '[data-testid="app-page-header-content-row"] > :last-child',
+    "[data-split-pane-id]",
+    '[data-testid="split-workspace-panel-toggle"]',
     '[data-testid="app-sidebar-trigger-overlay"] [data-sidebar="trigger"]',
   ];
-  const observeShell = () => {
-    let missing = false;
-    for (const selector of OBSERVE) {
-      const el = document.querySelector(selector);
-      const previous = observed.get(selector);
-      if (el === previous) continue;
-      if (previous) shellObserver.unobserve(previous);
-      if (el) {
-        shellObserver.observe(el);
-        observed.set(selector, el);
-      } else {
-        observed.delete(selector);
-        missing = true;
+  const REQUIRED = [
+    '[data-testid="app-page-header-content-row"]',
+    '[data-testid="app-page-header-content-row"] > :first-child',
+    '[data-testid="app-sidebar-trigger-overlay"] [data-sidebar="trigger"]',
+  ];
+  let splitWatch: Element | null = null;
+  const splitObserver = new MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of [...Array.from(record.addedNodes), ...Array.from(record.removedNodes)]) {
+        if (!(node instanceof Element)) continue;
+        if (
+          node.matches("[data-split-pane-id], header") ||
+          node.querySelector("[data-split-pane-id], [data-testid='app-page-header-content-row']")
+        ) {
+          measure();
+          return;
+        }
       }
     }
-    return missing;
+  });
+  const observeShell = () => {
+    const next = new Set<Element>();
+    for (const selector of OBSERVE) {
+      for (const el of Array.from(document.querySelectorAll(selector))) next.add(el);
+    }
+    for (const el of observed) if (!next.has(el)) shellObserver.unobserve(el);
+    for (const el of next) if (!observed.has(el)) shellObserver.observe(el);
+    observed.clear();
+    for (const el of next) observed.add(el);
+    const shell = document.querySelector("[data-app-content-shell]");
+    if (shell !== splitWatch) {
+      splitObserver.disconnect();
+      splitWatch = shell;
+      if (shell) splitObserver.observe(shell, { childList: true, subtree: true });
+    }
+    return REQUIRED.some((selector) => document.querySelector(selector) === null);
   };
   // Until they exist, look again shortly (bounded), so the first load gets the
   // right layout without waiting for a resize.
@@ -1069,6 +1229,7 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
     clearTimeout(settleTimer);
     insetObserver.disconnect();
     shellObserver.disconnect();
+    splitObserver.disconnect();
     clearTimeout(retryTimer);
     unsubscribeNative?.();
     unsubscribe();
