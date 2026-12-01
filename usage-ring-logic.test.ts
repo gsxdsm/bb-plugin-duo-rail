@@ -1,0 +1,148 @@
+import { describe, expect, it } from "vitest";
+import {
+  formatCompactDuration,
+  paceTick,
+  normalizeTrackerUsage,
+  trackerPreferencesSchema,
+  trackerUsageSchema,
+  weeklySnapshotSchema,
+  ringArc,
+  usagePluginUnavailable,
+  usageRing,
+  type RailUsageItem,
+} from "./usage-ring-logic";
+
+const now = Date.parse("2026-11-30T12:00:00Z");
+const hour = 3_600_000;
+
+const item: RailUsageItem = {
+  providerId: "acp-antigravity",
+  status: "ok",
+  message: null,
+  planLabel: "Pro",
+  weekly: { label: "Weekly limit", model: null, kind: "weekly", usedPercent: 60, resetsAt: new Date(now + 84 * hour).toISOString() },
+  scopedWeekly: [],
+  other: [],
+};
+
+describe("usage RPC responses", () => {
+  it("accepts new provider IDs and excludes the hidden or uninstalled providers", () => {
+    const data = weeklySnapshotSchema.parse({
+      fetchedAt: now,
+      error: null,
+      hiddenProviders: ["claude-code"],
+      providers: [
+        { ...item, accountEmail: "ignored@example.test" },
+        { ...item, providerId: "claude-code" },
+        { ...item, providerId: "codex", status: "not_installed" },
+        { ...item, providerId: "muse", status: "unauthenticated", weekly: null },
+      ],
+    });
+    expect(data?.items).toEqual([item, { ...item, providerId: "muse", status: "unauthenticated", weekly: null }]);
+  });
+
+  it("rejects malformed readings and preference lists instead of inventing a percent or ignoring visibility", () => {
+    expect(weeklySnapshotSchema.safeParse({
+      fetchedAt: now, error: null, hiddenProviders: [], providers: [{ ...item, weekly: { ...item.weekly, usedPercent: "60" } }],
+    }).success).toBe(false);
+    expect(trackerPreferencesSchema.safeParse({}).success).toBe(false);
+    expect(trackerUsageSchema.safeParse({ providers: "error" }).success).toBe(false);
+  });
+
+  it("falls back only when Weekly Usage is absent or stopped", () => {
+    expect(usagePluginUnavailable({ code: "plugin_not_found" })).toBe(true);
+    expect(usagePluginUnavailable({ code: "plugin_not_running" })).toBe(true);
+    expect(usagePluginUnavailable({ code: "handler_error" })).toBe(false);
+    expect(usagePluginUnavailable({ code: "invalid_output" })).toBe(false);
+    expect(usagePluginUnavailable({ code: "transport_error" })).toBe(false);
+    expect(usagePluginUnavailable(null)).toBe(false);
+  });
+
+  it("uses Tracker preferences and preserves a scoped weekly window and an unknown provider ID", () => {
+    const week = { kind: "weekly", label: "Weekly limit", usedPercent: 25, resetsAt: null };
+    const scoped = { ...week, label: "Fable", usedPercent: 50 };
+    const cost = { kind: "credits", label: "Credits", usedPercent: null, resetsAt: null };
+    const claude = { id: "claudeCode", name: "Claude", status: "ok", windows: [week, scoped, cost] };
+    const data = normalizeTrackerUsage(trackerUsageSchema.parse({
+      fetchedAt: new Date(now).toISOString(),
+      providers: [
+        claude,
+        { ...claude, id: "acp-antigravity", name: "Antigravity" },
+        { ...claude, id: "grok", status: "not_installed" },
+        { ...claude, id: "codex" },
+      ],
+    }), trackerPreferencesSchema.parse({ enabledProviderIds: ["claudeCode", "acp-antigravity", "grok"] }));
+    expect(data?.items.map(({ providerId }) => providerId)).toEqual(["claude-code", "acp-antigravity"]);
+    expect(data?.items[0]).toMatchObject({
+      weekly: week, scopedWeekly: [scoped], other: [],
+    });
+  });
+});
+
+describe("usage rings", () => {
+  it("shows remaining usage and puts the pace tick at the expected remaining fraction", () => {
+    expect(usageRing(item, now)).toMatchObject({
+      value: "40", used: 60, expectedRemaining: 50, tone: "warning", countdown: "3d 12h",
+      pace: "Ahead of pace", projected: 120, dailyBudget: 40 / 3.5,
+    });
+  });
+
+  it("uses the most-used shorter limit and its real reset when there is no weekly reading", () => {
+    const session = { label: "5-hour limit", kind: null, model: null, usedPercent: 31, resetsAt: new Date(now + 5 * hour).toISOString() };
+    const daily = { ...session, label: "Daily", usedPercent: 0 };
+    expect(usageRing({ ...item, weekly: null, other: [daily, session] }, now)).toMatchObject({
+      window: session, value: "69", countdown: "5h", tone: "healthy", expectedRemaining: null,
+      projected: null, dailyBudget: null,
+    });
+  });
+
+  it.each(["unauthenticated", "expired", "error"] as const)("does not draw a percentage for %s even if a stale window is present", (status) => {
+    expect(usageRing({ ...item, status, message: "Provider says unavailable" }, now)).toEqual({
+      window: null, value: "!", tone: null, status: "Provider says unavailable",
+    });
+  });
+
+  it("uses a dash for a provider with no reported window and omits the tick after reset", () => {
+    expect(usageRing({ ...item, weekly: null }, now)).toMatchObject({ value: "—", window: null, tone: null });
+    expect(usageRing(item, now + 85 * hour)).toMatchObject({
+      expectedRemaining: null, countdown: "0m", projected: null, dailyBudget: null,
+    });
+  });
+
+  it.each([
+    [30, "healthy", "Under pace"],
+    [43, "warning", "On pace"],
+    [57, "warning", "On pace"],
+    [70, "warning", "Ahead of pace"],
+    [71, "critical", "Well ahead of pace"],
+  ])("uses the pacing thresholds for %i%% used halfway through the week", (usedPercent, tone, pace) => {
+    const weekly = { label: "Weekly limit", model: null, kind: "weekly", usedPercent, resetsAt: new Date(now + 84 * hour).toISOString() };
+    expect(usageRing({ ...item, weekly }, now)).toMatchObject({ tone, pace });
+  });
+
+  it("uses critical tone above 90% even when reset time is unavailable", () => {
+    expect(usageRing({ ...item, weekly: {
+      label: "Weekly limit", model: null, kind: "weekly", usedPercent: 93, resetsAt: null,
+    } }, now)).toMatchObject({ value: "7", tone: "critical", expectedRemaining: null, countdown: null });
+  });
+
+  it.each([
+    [11 / 60, "11m"],
+    [5.5, "5h"],
+    [72, "3d"],
+    [37, "1d 13h"],
+    [135, "5d 15h"],
+  ])("formats %i hours in a ring as %s", (hours, label) => {
+    expect(formatCompactDuration(hours * hour)).toBe(label);
+  });
+
+  it("draws a clockwise 270-degree track, no empty arc, and a radial midpoint tick", () => {
+    expect(ringArc(0)).toBeNull();
+    const segments = ringArc(100)?.split(" ") ?? [];
+    expect(segments.slice(3, 9)).toEqual(["A", "22", "22", "0", "1", "1"]);
+    expect(Number(segments[1])).toBeCloseTo(9.44);
+    expect(Number(segments[9])).toBeCloseTo(40.56);
+    expect(Number(segments[2])).toBeCloseTo(Number(segments[10]));
+    expect(paceTick(50)).toMatchObject({ x1: expect.closeTo(25), y1: 5.5, x2: expect.closeTo(25), y2: 0.5 });
+  });
+});

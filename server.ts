@@ -28,6 +28,11 @@ export default async function plugin(bb: BbPluginApi) {
       experimental_schema: z.number().int().min(0).max(400),
       default: 240,
     },
+    showUsageRings: {
+      type: "boolean",
+      label: "Show usage rings in the compact side rail",
+      default: true,
+    },
     sideInset: {
       type: "number",
       label: "Rail-side inset (pt)",

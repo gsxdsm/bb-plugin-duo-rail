@@ -6,6 +6,8 @@ import {
   stepKeyboardFreeze,
   planPanelToggle,
   planTopRowHeaders,
+  planUsageRailStack,
+  type UsageRailMetrics,
   reachesStatus,
   statusBottom,
   statusRegionStart,
@@ -942,5 +944,50 @@ describe("planPanelToggle", () => {
       spacer: { top: 54, right: 920, width: 28, height: 28 },
       offsetParent,
     })).toEqual({ top: 82, right: 951 - 928 });
+  });
+});
+
+describe("planUsageRailStack", () => {
+  const folded: UsageRailMetrics = {
+    railSide: "right",
+    railWidth: 68,
+    controlsBottom: 334,
+    centre: 417,
+    viewportWidth: 457,
+    viewportTop: 0,
+    viewportHeight: 678,
+    safeAreaBottom: 24,
+  };
+
+  it("fits five 50 pt rings between the controls and bottom safe area", () => {
+    expect(planUsageRailStack(folded, 5)).toEqual({
+      left: 392, top: 346, width: 50, ringSize: 50, gap: 8, maxHeight: 308, scrollable: false,
+    });
+  });
+
+  it("scrolls for extra providers or a taller camera block", () => {
+    expect(planUsageRailStack(folded, 6)?.scrollable).toBe(true);
+    expect(planUsageRailStack({ ...folded, controlsBottom: 426 }, 5)?.scrollable).toBe(true);
+  });
+
+  it("uses the left rail's control axis with a 44 pt touch target at minimum width", () => {
+    expect(planUsageRailStack({ ...folded, railSide: "left", railWidth: 44, centre: 22 }, 5))
+      .toMatchObject({ left: 0, ringSize: 38, width: 44 });
+  });
+
+  it("hides a narrow or inactive rail and a keyboard-obscured stack", () => {
+    expect(planUsageRailStack({ ...folded, railWidth: 43 }, 5)).toBeNull();
+    expect(planUsageRailStack({ ...folded, viewportHeight: 419 }, 5)).toBeNull();
+    expect(planUsageRailStack(null, 5)).toBeNull();
+    expect(planUsageRailStack(folded, 0)).toBeNull();
+  });
+
+  it("never creates a second column when the controls are temporarily outside the rail", () => {
+    expect(planUsageRailStack({ ...folded, centre: 370 }, 5)).toBeNull();
+  });
+
+  it("uses the panned visual viewport and leaves a minimum bottom margin", () => {
+    expect(planUsageRailStack({ ...folded, viewportTop: 350, viewportHeight: 92, safeAreaBottom: 3 }, 5))
+      .toMatchObject({ top: 350, maxHeight: 80, scrollable: true });
   });
 });

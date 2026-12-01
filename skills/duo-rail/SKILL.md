@@ -99,6 +99,21 @@ It clicks bb's own sidebar trigger, since the plugin SDK has no sidebar API.
 It is hidden while expanded, when `mode` is `off`, and while the sidebar or any
 other sheet or dialog is open.
 
+## Compact usage rings
+
+On a folded iPhone Duo, restore the side rail to see provider usage below the
+rail controls. The ring number is the percentage left, with a reset countdown
+and a pace mark for a known weekly reset. Tap for the usage window, percentages
+used and left, reset time, available pacing details, and Refresh. The Weekly
+Usage source also offers Hide provider, which updates its visibility setting.
+The stack scrolls when the rail runs out of space. Expanding the rail, unfolding
+the phone, or opening a bb sheet closes the detail popover and hides the rings.
+
+Duo Rail reads cached Weekly Usage data and honors its hidden providers. It
+uses Usage Tracker's enabled providers if Weekly Usage is unavailable. A dash
+means no usage window was reported and an exclamation mark means the reading
+failed or needs sign-in.
+
 ## Focus-zoom stopgap
 
 On iOS WebKit the plugin adds `maximum-scale=1` to the page's viewport (unless
@@ -119,5 +134,7 @@ Change these in Settings → Plugins → Duo Rail, or with `bb plugin config duo
   top of the rail, 0–400, default 240. The cap covers it and the toggle sits
   just below it. Only a fallback: a bb iOS app that reports its window layout
   measures the block itself.
+- `showUsageRings`: show provider usage in the compact rail, default `true`.
+  Run `bb plugin config duo-rail set showUsageRings false` to turn them off.
 - `sideInset`: points kept clear on the rail side while expanded, 0–120,
   default 0.

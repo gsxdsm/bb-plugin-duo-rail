@@ -24,7 +24,7 @@
 // bar off (status bar to the top, rail inset removed) or back on, and the CSS
 // expansion is not used. The plugin keeps the rail side while the inset is
 // gone, shows Restore in the top band, and restores native on Off or unload.
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import {
   definePluginApp,
   experimental_usePluginId,
@@ -48,14 +48,18 @@ import {
   supportsNativeRailExpansion,
   type Rect,
   type Side,
+  type UsageRailMetrics,
   type WindowLayout,
   viewportWithoutFocusZoom,
 } from "./rail-logic";
+import { DuoUsageRailOverlay, usageRailCss } from "./usage-rings";
 
 type Mode = "auto" | "manual" | "off";
 
 interface DuoState {
   mode: Mode;
+  showUsageRings: boolean;
+  usageRail: UsageRailMetrics | null;
   /** Height of the camera + status bar block at the top of the rail. */
   cameraAreaHeight: number;
   /** The window layout the bb app reports, or null for older apps and browsers. */
@@ -76,6 +80,12 @@ interface DuoState {
 
 const DEFAULT_CAMERA_AREA_HEIGHT = 240;
 const TOGGLE_SIZE = 36;
+const EXTERNAL_OVERLAY = [
+  '[role="dialog"]:not([data-state="closed"], [data-bb-duo-usage-popover])',
+  '[role="alertdialog"]:not([data-state="closed"])',
+  '[data-vaul-drawer]:not([data-state="closed"])',
+  '[data-persistent-drawer-backdrop][data-state="open"]',
+].join(", ");
 const ATTR_RAIL = "data-bb-duo-rail";
 const ATTR_EXPANDED = "data-bb-duo-rail-expanded";
 const VAR_CAMERA = "--bb-duo-camera-height";
@@ -108,6 +118,8 @@ const ROW_TOGGLE_SIZE = 36;
 
 let state: DuoState = {
   mode: "auto",
+  showUsageRings: true,
+  usageRail: null,
   cameraAreaHeight: DEFAULT_CAMERA_AREA_HEIGHT,
   windowLayout: null,
   measuredCameraBlock: null,
@@ -120,10 +132,11 @@ let state: DuoState = {
 const listeners = new Set<() => void>();
 let overrideKey = "bb-plugin:duo-rail:expanded";
 
-function setState(patch: Partial<DuoState>) {
+function setState(patch: Partial<Omit<DuoState, "usageRail">>) {
   const next = { ...state, ...patch };
   if (
     next.mode === state.mode &&
+    next.showUsageRings === state.showUsageRings &&
     next.cameraAreaHeight === state.cameraAreaHeight &&
     next.windowLayout === state.windowLayout &&
     next.measuredCameraBlock === state.measuredCameraBlock &&
@@ -142,6 +155,32 @@ function setState(patch: Partial<DuoState>) {
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+const usageListeners = new Set<() => void>();
+
+function subscribeUsageRail(listener: () => void) {
+  usageListeners.add(listener);
+  return () => usageListeners.delete(listener);
+}
+
+function getUsageRail() {
+  return state.usageRail;
+}
+
+function publishUsageRail(next: UsageRailMetrics | null) {
+  const previous = state.usageRail;
+  if (next === null ? previous === null : previous !== null &&
+    next.railSide === previous.railSide &&
+    next.railWidth === previous.railWidth &&
+    next.controlsBottom === previous.controlsBottom &&
+    next.centre === previous.centre &&
+    next.viewportWidth === previous.viewportWidth &&
+    next.viewportTop === previous.viewportTop &&
+    next.viewportHeight === previous.viewportHeight &&
+    next.safeAreaBottom === previous.safeAreaBottom) return;
+  state = { ...state, usageRail: next };
+  for (const listener of usageListeners) listener();
 }
 
 function getState() {
@@ -338,7 +377,9 @@ ${ON("left")} .bb-duo-cap { display: block; left: 0; width: env(safe-area-inset-
 :is(.bb-duo-toggle, .bb-duo-sidebar)[hidden] { display: none !important; }
 .bb-duo-toggle[data-overlapping] { visibility: hidden !important; pointer-events: none !important; }
 /* Stay out of the way of bb's sheets, drawers and dialogs. */
-body:has([role="dialog"]:not([data-state="closed"]), [role="alertdialog"]:not([data-state="closed"]), [data-vaul-drawer]:not([data-state="closed"])) :is(.bb-duo-toggle, .bb-duo-sidebar, .bb-duo-cap) { display: none !important; }
+body:has(${EXTERNAL_OVERLAY}) :is(.bb-duo-toggle, .bb-duo-sidebar, .bb-duo-cap, .bb-duo-usage-stack, .bb-duo-usage-popover) { display: none !important; }
+${ANY} :is(.bb-duo-usage-stack, .bb-duo-usage-popover) { display: none !important; }
+${usageRailCss}
 :is(.bb-duo-toggle, .bb-duo-sidebar):active { background: var(--accent); }
 :is(.bb-duo-toggle, .bb-duo-sidebar):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 :is(.bb-duo-toggle, .bb-duo-sidebar) svg { width: var(--bb-duo-glyph, 18px); height: var(--bb-duo-glyph, 18px); }
@@ -1010,18 +1051,50 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
     const rail =
       parseFloat(s.railSide === "right" ? probeStyle.paddingRight : probeStyle.paddingLeft) || 0;
     const top = Math.max(parseFloat(probeStyle.paddingTop) || 0, railBlockHeight(s)) + 12;
-    const centre = s.railSide === "right" ? window.innerWidth - rail / 2 - 6 : rail / 2 + 6;
-    const left = Math.min(
+    const compact = s.showUsageRings && s.mode !== "off" && expandedSide(s) === null &&
+      !s.nativeExpanded && !isUnfoldedWindow(window, s.windowLayout);
+    const offset = compact && rail >= 44 ? Math.min(6, (rail - 44) / 2) : 6;
+    const centre = s.railSide === "right" ? window.innerWidth - rail / 2 - offset : rail / 2 + offset;
+    let left = Math.round(Math.min(
       Math.max(4, centre - TOGGLE_SIZE / 2),
       window.innerWidth - TOGGLE_SIZE - 4,
-    );
+    ));
+    if (compact && rail >= 44) {
+      const touchOverhang = (44 - TOGGLE_SIZE) / 2;
+      left = s.railSide === "right"
+        ? Math.max(left, Math.ceil(window.innerWidth - rail + touchOverhang))
+        : Math.min(left, Math.floor(rail - TOGGLE_SIZE - touchOverhang));
+    }
     if (withToggle) {
-      toggle.style.left = `${Math.round(left)}px`;
+      toggle.style.left = `${left}px`;
       toggle.style.top = `${Math.round(top)}px`;
     }
     const sidebarTop = withToggle ? top + TOGGLE_SIZE + 10 : top;
-    sidebarButton.style.left = `${Math.round(left)}px`;
+    sidebarButton.style.left = `${left}px`;
     sidebarButton.style.top = `${Math.round(sidebarTop)}px`;
+  };
+
+  const measureUsageRail = () => {
+    const s = getState();
+    if (!s.showUsageRings || s.mode === "off" || s.railSide === null ||
+        s.nativeExpanded || expandedSide(s) !== null || isUnfoldedWindow(window, s.windowLayout) ||
+        sidebarButton.hidden || document.body.querySelector(EXTERNAL_OVERLAY)) {
+      publishUsageRail(null);
+      return;
+    }
+    const insets = getComputedStyle(probe);
+    const sidebar = sidebarButton.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    publishUsageRail({
+      railSide: s.railSide,
+      railWidth: parseFloat(s.railSide === "right" ? insets.paddingRight : insets.paddingLeft) || 0,
+      controlsBottom: sidebar.bottom,
+      centre: sidebar.left + sidebar.width / 2,
+      viewportWidth: window.innerWidth,
+      viewportTop: viewport?.offsetTop ?? 0,
+      viewportHeight: viewport?.height ?? window.innerHeight,
+      safeAreaBottom: parseFloat(insets.paddingBottom) || 0,
+    });
   };
 
   setState({ override: readOverride() });
@@ -1070,6 +1143,7 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
     // Only while the rail is free: expanded, the chat covers that spot.
     sidebarButton.hidden = s.railSide === null || s.mode === "off" || side !== null;
     placeToggle(s);
+    measureUsageRail();
     const expanded = side !== null;
     if (expanded !== toggleExpanded) {
       toggleExpanded = expanded;
@@ -1128,6 +1202,9 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
   window.addEventListener("resize", measure, { signal });
   window.addEventListener("orientationchange", measure, { signal });
   window.visualViewport?.addEventListener("resize", measure, { signal });
+  window.visualViewport?.addEventListener("scroll", measureUsageRail, { signal });
+  const sidebarObserver = new ResizeObserver(measureUsageRail);
+  sidebarObserver.observe(sidebarButton);
   const onStorage = (event: StorageEvent) => {
     if (event.key === overrideKey) setState({ override: readOverride() });
   };
@@ -1242,11 +1319,13 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
     cancelAnimationFrame(frame);
     clearTimeout(settleTimer);
     insetObserver.disconnect();
+    sidebarObserver.disconnect();
     shellObserver.disconnect();
     splitObserver.disconnect();
     clearTimeout(retryTimer);
     unsubscribeNative?.();
     unsubscribe();
+    publishUsageRail(null);
     style.remove();
     probe.remove();
     toggle.remove();
@@ -1281,12 +1360,14 @@ function SettingsBridge() {
     if (isLoading) return;
     setState({
       mode: parseMode(values?.mode),
+      showUsageRings: values?.showUsageRings !== false,
       cameraAreaHeight: parseCameraAreaHeight(values?.cameraAreaHeight),
       sideInset: parseSideInset(values?.sideInset),
     });
   }, [
     isLoading,
     values?.mode,
+    values?.showUsageRings,
     values?.cameraAreaHeight,
     values?.sideInset,
   ]);
@@ -1324,4 +1405,8 @@ export default definePluginApp((app) => {
     component: SettingsBridge,
   });
 
+  app.slots.experimental_appOverlay({
+    id: "duo-rail-usage",
+    component: () => <DuoUsageRailOverlay metrics={useSyncExternalStore(subscribeUsageRail, getUsageRail)} />,
+  });
 });

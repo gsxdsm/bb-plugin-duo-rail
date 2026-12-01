@@ -40,6 +40,20 @@ toggle stays clear of the status bar. If any pane
 that reaches the clock cannot fit, the page uses the normal layout below the
 status band.
 
+## Compact usage rings
+
+On a folded iPhone Duo, restore the side rail to see provider usage below the
+rail controls. Each ring shows the percentage left and the time to reset.
+A pace mark appears when the provider reports a weekly reset. Tap a ring for
+the usage window, percentages used and left, pacing details, and Refresh.
+Weekly Usage also offers Hide provider, which updates its shared visibility
+setting. A missing reading is shown as a dash or a warning.
+
+The rings reuse Weekly Usage's cached readings and provider visibility
+settings. If Weekly Usage is unavailable, Duo Rail reads the enabled providers
+from Usage Tracker. Turn the rings off in Settings → Plugins → Duo Rail or run
+`bb plugin config duo-rail set showUsageRings false`.
+
 ## Install
 
 ```

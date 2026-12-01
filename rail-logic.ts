@@ -625,3 +625,37 @@ export function stepKeyboardFreeze(input: {
   const kept = { width: baseline.width, height: Math.max(baseline.height, now.height) };
   return { baseline: kept, frozen: now.height < kept.height - 1 };
 }
+
+export interface UsageRailMetrics {
+  railSide: Side;
+  railWidth: number;
+  controlsBottom: number;
+  centre: number;
+  viewportWidth: number;
+  viewportTop: number;
+  viewportHeight: number;
+  safeAreaBottom: number;
+}
+
+export function planUsageRailStack(metrics: UsageRailMetrics | null, itemCount: number) {
+  if (metrics === null || metrics.railWidth < 44 || itemCount === 0) return null;
+  const ringSize = Math.max(38, Math.min(50, Math.floor(metrics.railWidth - 14)));
+  const width = Math.max(44, ringSize);
+  const left = metrics.centre - width / 2;
+  const railStart = metrics.railSide === "right" ? metrics.viewportWidth - metrics.railWidth : 0;
+  if (left < railStart || left + width > railStart + metrics.railWidth) return null;
+  const gap = 8;
+  const top = Math.max(metrics.controlsBottom + 12, metrics.viewportTop);
+  const viewportBottom = metrics.viewportTop + metrics.viewportHeight - Math.max(12, metrics.safeAreaBottom);
+  const maxHeight = Math.floor(viewportBottom - top);
+  if (maxHeight < width) return null;
+  return {
+    left,
+    top,
+    width,
+    ringSize,
+    gap,
+    maxHeight,
+    scrollable: itemCount * width + (itemCount - 1) * gap > maxHeight,
+  };
+}

@@ -19,6 +19,9 @@
     "server.ts",
     "app.tsx",
     "rail-logic.ts",
-    "rail-logic.test.ts"
+    "rail-logic.test.ts",
+    "usage-ring-logic.ts",
+    "usage-ring-logic.test.ts",
+    "usage-rings.tsx"
   ]
 }
