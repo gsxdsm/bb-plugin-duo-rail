@@ -10,6 +10,12 @@ const usageWindow = z.object({
 });
 type UsageWindow = z.infer<typeof usageWindow>;
 
+const usageSample = z.object({
+  at: z.number().finite(),
+  usedPercent: z.number().finite(),
+});
+export type UsageSample = z.infer<typeof usageSample>;
+
 const provider = z.object({
   providerId: z.string(),
   status,
@@ -18,6 +24,7 @@ const provider = z.object({
   weekly: usageWindow.nullable(),
   scopedWeekly: z.array(usageWindow),
   other: z.array(usageWindow),
+  history: z.array(usageSample),
 });
 
 export const weeklySnapshotSchema = z.object({
@@ -64,7 +71,10 @@ const trackerProviderIds: Record<string, string> = {
   openCode: "acp-opencode",
 };
 
-export type RailUsageItem = z.infer<typeof provider> & { name?: string };
+export type RailUsageItem = Omit<z.infer<typeof provider>, "history"> & {
+  history: UsageSample[] | null;
+  name?: string;
+};
 
 export interface RailUsageSnapshot {
   items: RailUsageItem[];
@@ -97,6 +107,7 @@ export function normalizeTrackerUsage(
         weekly: weeklyWindows[0] ?? null,
         scopedWeekly: weeklyWindows.slice(1),
         other: windows.filter((window) => !isTrackerWeeklyWindow(window)),
+        history: null,
       }];
     }),
   };
@@ -174,4 +185,44 @@ export function paceTick(percentage: number) {
   const start = point(percentage, 19.5);
   const end = point(percentage, 24.5);
   return { x1: start.x, y1: start.y, x2: end.x, y2: end.y };
+}
+
+const HISTORY_WIDTH = 280;
+const HISTORY_HEIGHT = 32;
+
+export type UsageHistoryGraph =
+  | { kind: "hidden" }
+  | { kind: "unavailable"; reason: string }
+  | { kind: "collecting"; message: string }
+  | { kind: "ready"; width: 280; height: 32; path: string; nowX: number; pointCount: number };
+
+export function usageHistoryGraph(item: RailUsageItem, now: number): UsageHistoryGraph {
+  if (item.status !== "ok" || item.weekly === null) return { kind: "hidden" };
+  if (item.history === null) return { kind: "unavailable", reason: "Usage history unavailable." };
+
+  const reset = resetTime(item.weekly);
+  if (reset === null) return { kind: "unavailable", reason: "Usage history unavailable (reset time unknown)." };
+
+  const start = reset - WEEK;
+  const end = Math.min(now, reset);
+  const points = item.history
+    .filter((sample) => sample.at >= start && sample.at <= end)
+    .sort((a, b) => a.at - b.at);
+  if (points.length < 2) return { kind: "collecting", message: "Collecting usage history…" };
+
+  const x = (at: number) => ((at - start) / WEEK) * HISTORY_WIDTH;
+  const y = (usedPercent: number) => HISTORY_HEIGHT - (clampPercent(usedPercent) / 100) * HISTORY_HEIGHT;
+  const path = points
+    .map((sample, index) => `${index === 0 ? "M" : "L"}${x(sample.at).toFixed(1)},${y(sample.usedPercent).toFixed(1)}`)
+    .join(" ");
+  const nowX = Math.min(HISTORY_WIDTH, Math.max(0, x(now)));
+
+  return {
+    kind: "ready",
+    width: HISTORY_WIDTH,
+    height: HISTORY_HEIGHT,
+    path,
+    nowX,
+    pointCount: points.length,
+  };
 }

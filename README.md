@@ -45,9 +45,13 @@ status band.
 On a folded iPhone Duo, restore the side rail to see provider usage below the
 rail controls. Each ring shows the percentage left and the time to reset.
 A pace mark appears when the provider reports a weekly reset. Tap a ring for
-the usage window, percentages used and left, pacing details, and Refresh.
-Weekly Usage also offers Hide provider, which updates its shared visibility
-setting. A missing reading is shown as a dash or a warning.
+the usage window, percentages used and left, pacing details, a week-to-date
+usage history graph against even pace, and Refresh. When fewer than two
+in-window samples exist or history is not supplied (for example on the Usage
+Tracker fallback or when reset time is unknown), the popover shows an honest
+collecting or unavailable note instead of inventing a line. Weekly Usage also
+offers Hide provider, which updates its shared visibility setting. A missing
+reading is shown as a dash or a warning.
 
 The rings reuse Weekly Usage's cached readings and provider visibility
 settings. If Weekly Usage is unavailable, Duo Rail reads the enabled providers

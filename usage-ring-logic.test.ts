@@ -7,6 +7,7 @@ import {
   trackerUsageSchema,
   weeklySnapshotSchema,
   ringArc,
+  usageHistoryGraph,
   usagePluginUnavailable,
   usageRing,
   type RailUsageItem,
@@ -23,6 +24,10 @@ const item: RailUsageItem = {
   weekly: { label: "Weekly limit", model: null, kind: "weekly", usedPercent: 60, resetsAt: new Date(now + 84 * hour).toISOString() },
   scopedWeekly: [],
   other: [],
+  history: [
+    { at: now - 42 * hour, usedPercent: 25 },
+    { at: now, usedPercent: 60 },
+  ],
 };
 
 describe("usage RPC responses", () => {
@@ -41,9 +46,18 @@ describe("usage RPC responses", () => {
     expect(data?.items).toEqual([item, { ...item, providerId: "muse", status: "unauthenticated", weekly: null }]);
   });
 
-  it("rejects malformed readings and preference lists instead of inventing a percent or ignoring visibility", () => {
+  it("rejects malformed readings, history samples, and preference lists instead of inventing values", () => {
     expect(weeklySnapshotSchema.safeParse({
       fetchedAt: now, error: null, hiddenProviders: [], providers: [{ ...item, weekly: { ...item.weekly, usedPercent: "60" } }],
+    }).success).toBe(false);
+    expect(weeklySnapshotSchema.safeParse({
+      fetchedAt: now, error: null, hiddenProviders: [], providers: [{ ...item, history: undefined }],
+    }).success).toBe(false);
+    expect(weeklySnapshotSchema.safeParse({
+      fetchedAt: now, error: null, hiddenProviders: [], providers: [{ ...item, history: [{ at: Number.NaN, usedPercent: 20 }] }],
+    }).success).toBe(false);
+    expect(weeklySnapshotSchema.safeParse({
+      fetchedAt: now, error: null, hiddenProviders: [], providers: [{ ...item, history: [{ at: now, usedPercent: Number.POSITIVE_INFINITY }] }],
     }).success).toBe(false);
     expect(trackerPreferencesSchema.safeParse({}).success).toBe(false);
     expect(trackerUsageSchema.safeParse({ providers: "error" }).success).toBe(false);
@@ -98,8 +112,9 @@ describe("usage RPC responses", () => {
     }), trackerPreferencesSchema.parse({ enabledProviderIds: ["claudeCode", "antigravity", "grok"] }));
     expect(data?.items.map(({ providerId }) => providerId)).toEqual(["claude-code", "acp-antigravity"]);
     expect(data?.items[0]).toMatchObject({
-      weekly: week, scopedWeekly: [scoped], other: [],
+      weekly: week, scopedWeekly: [scoped], other: [], history: null,
     });
+    expect(data?.items[1]?.history).toBeNull();
   });
 });
 
@@ -168,5 +183,116 @@ describe("usage rings", () => {
     expect(Number(segments[9])).toBeCloseTo(40.56);
     expect(Number(segments[2])).toBeCloseTo(Number(segments[10]));
     expect(paceTick(50)).toMatchObject({ x1: expect.closeTo(25), y1: 5.5, x2: expect.closeTo(25), y2: 0.5 });
+  });
+});
+
+describe("usage history graph", () => {
+  it("builds a sorted, clamped SVG path for weekly samples within the active window", () => {
+    const start = now - 84 * hour;
+    const reset = now + 84 * hour;
+    const graph = usageHistoryGraph({
+      ...item,
+      history: [
+        { at: start - hour, usedPercent: 10 },
+        { at: now, usedPercent: 120 },
+        { at: start + 42 * hour, usedPercent: -5 },
+        { at: now + hour, usedPercent: 90 },
+      ],
+    }, now);
+    expect(graph).toEqual({
+      kind: "ready",
+      width: 280,
+      height: 32,
+      path: "M70.0,32.0 L140.0,0.0",
+      nowX: 140,
+      pointCount: 2,
+    });
+    const pastReset = usageHistoryGraph({
+      ...item,
+      history: [
+        { at: start, usedPercent: 0 },
+        { at: reset, usedPercent: 80 },
+        { at: reset + hour, usedPercent: 95 },
+      ],
+    }, reset + 2 * hour);
+    expect(pastReset).toEqual({
+      kind: "ready",
+      width: 280,
+      height: 32,
+      path: "M0.0,32.0 L280.0,6.4",
+      nowX: 280,
+      pointCount: 2,
+    });
+  });
+
+  it("reports collecting when fewer than two in-window samples exist", () => {
+    expect(usageHistoryGraph({ ...item, history: [] }, now)).toEqual({
+      kind: "collecting",
+      message: "Collecting usage history…",
+    });
+    expect(usageHistoryGraph({
+      ...item,
+      history: [
+        { at: now - 200 * hour, usedPercent: 15 },
+        { at: now, usedPercent: 60 },
+      ],
+    }, now)).toEqual({
+      kind: "collecting",
+      message: "Collecting usage history…",
+    });
+  });
+
+  it("reports truthful unavailable states for Tracker fallback and unknown reset times", () => {
+    expect(usageHistoryGraph({ ...item, history: null }, now)).toEqual({
+      kind: "unavailable",
+      reason: "Usage history unavailable.",
+    });
+    expect(usageHistoryGraph({
+      ...item,
+      weekly: item.weekly ? { ...item.weekly, resetsAt: null } : null,
+    }, now)).toEqual({
+      kind: "unavailable",
+      reason: "Usage history unavailable (reset time unknown).",
+    });
+  });
+
+  it.each(["unauthenticated", "expired", "error"] as const)("hides the weekly graph for %s providers", (status) => {
+    expect(usageHistoryGraph({ ...item, status }, now)).toEqual({ kind: "hidden" });
+  });
+
+  it("hides the weekly graph when a provider only reports non-weekly windows", () => {
+    const session = { label: "5-hour limit", kind: null, model: null, usedPercent: 31, resetsAt: new Date(now + 5 * hour).toISOString() };
+    expect(usageHistoryGraph({ ...item, weekly: null, other: [session] }, now)).toEqual({ kind: "hidden" });
+  });
+
+  it("supports Antigravity across ready, collecting, and Tracker-fallback states", () => {
+    expect(usageHistoryGraph(item, now)).toEqual({
+      kind: "ready",
+      width: 280,
+      height: 32,
+      path: "M70.0,24.0 L140.0,12.8",
+      nowX: 140,
+      pointCount: 2,
+    });
+    expect(usageHistoryGraph({ ...item, history: [{ at: now, usedPercent: 60 }] }, now)).toEqual({
+      kind: "collecting",
+      message: "Collecting usage history…",
+    });
+    const tracker = normalizeTrackerUsage(
+      trackerUsageSchema.parse({
+        fetchedAt: new Date(now).toISOString(),
+        providers: [{
+          id: "antigravity",
+          name: "Antigravity",
+          status: "ok",
+          windows: [{ kind: "weekly", label: "Weekly limit", usedPercent: 60, resetsAt: new Date(now + 84 * hour).toISOString() }],
+        }],
+      }),
+      trackerPreferencesSchema.parse({ enabledProviderIds: ["antigravity"] }),
+    );
+    expect(usageHistoryGraph(tracker.items[0], now)).toEqual({
+      kind: "unavailable",
+      reason: "Usage history unavailable.",
+    });
   });
 });

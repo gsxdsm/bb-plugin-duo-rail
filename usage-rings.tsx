@@ -15,6 +15,7 @@ import {
   normalizeTrackerUsage,
   resetTime,
   ringArc,
+  usageHistoryGraph,
   usagePluginUnavailable,
   trackerPreferencesSchema,
   trackerUsageSchema,
@@ -23,6 +24,7 @@ import {
   weeklySnapshotSchema,
   type RailUsageItem,
   type RailUsageSnapshot,
+  type UsageHistoryGraph,
 } from "./usage-ring-logic";
 
 const WEEKLY = "weekly-usage";
@@ -127,6 +129,29 @@ export const usageRailCss = `
 }
 .bb-duo-usage-popover button:disabled { opacity: 0.65; cursor: default; }
 .bb-duo-usage-popover [role="alert"] { color: var(--destructive-text); }
+.bb-duo-usage-history {
+  margin: 8px 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.bb-duo-usage-history-label {
+  margin: 0 0 4px;
+  font-size: var(--text-xs, 0.75rem);
+  color: var(--muted-foreground);
+}
+.bb-duo-usage-history svg {
+  display: block;
+  width: 100%;
+  height: 32px;
+}
+.bb-duo-usage-history-pace { stroke: color-mix(in oklab, var(--muted-foreground) 40%, transparent); }
+.bb-duo-usage-history-now { stroke: var(--border); }
+.bb-duo-usage-history-line { stroke: var(--primary); }
+.bb-duo-usage-popover .bb-duo-usage-history-note {
+  margin: 0;
+  font-size: var(--text-xs, 0.75rem);
+  color: var(--muted-foreground);
+}
 `;
 
 type UsageSource = {
@@ -252,6 +277,54 @@ function percent(value: number) {
   return `${Math.round(value)}%`;
 }
 
+function UsageHistorySection({ graph, busy }: { graph: UsageHistoryGraph; busy: boolean }) {
+  if (graph.kind === "hidden") return null;
+  return (
+    <div className="bb-duo-usage-history" aria-busy={busy || undefined}>
+      {graph.kind === "ready" ? (
+        <>
+          <div className="bb-duo-usage-history-label">Weekly usage vs. pace</div>
+          <svg
+            viewBox={`0 0 ${graph.width} ${graph.height}`}
+            preserveAspectRatio="none"
+            role="img"
+            aria-label="Weekly usage so far against pace"
+          >
+            <line
+              className="bb-duo-usage-history-pace"
+              x1={0}
+              y1={graph.height}
+              x2={graph.width}
+              y2={0}
+              strokeDasharray="3 3"
+              strokeWidth={1}
+            />
+            <line
+              className="bb-duo-usage-history-now"
+              x1={graph.nowX}
+              y1={0}
+              x2={graph.nowX}
+              y2={graph.height}
+              strokeWidth={1}
+            />
+            <path
+              className="bb-duo-usage-history-line"
+              d={graph.path}
+              fill="none"
+              strokeWidth={1.75}
+              strokeLinejoin="round"
+            />
+          </svg>
+        </>
+      ) : (
+        <p className="bb-duo-usage-history-note">
+          {graph.kind === "collecting" ? graph.message : graph.reason}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function UsageDetails({
   id, item, entry, name, metrics, top, source, dismiss,
 }: {
@@ -272,9 +345,10 @@ function UsageDetails({
   }, [item.providerId]);
 
   const reading = usageRing(item, source.now);
+  const graph = usageHistoryGraph(item, source.now);
   const bottom = metrics.viewportTop + metrics.viewportHeight - Math.max(12, metrics.safeAreaBottom);
   const firstTop = metrics.viewportTop + 12;
-  const panelTop = Math.max(firstTop, Math.min(top, bottom - 260));
+  const panelTop = Math.max(firstTop, Math.min(top, bottom - 380));
   const safeEdge = metrics.railWidth + 12;
   const secondary = [...item.scopedWeekly, ...item.other].filter((window) => window !== reading.window);
   return (
@@ -308,6 +382,7 @@ function UsageDetails({
               {reading.dailyBudget !== null && <><dt>Daily budget</dt><dd>{percent(reading.dailyBudget)} / day</dd></>}
             </>}
           </dl>
+          <UsageHistorySection graph={graph} busy={busy === "refresh"} />
         </>
       ) : <p>{reading.status}</p>}
       {item.status === "ok" && secondary.length > 0 && (

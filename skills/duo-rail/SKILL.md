@@ -104,8 +104,13 @@ other sheet or dialog is open.
 On a folded iPhone Duo, restore the side rail to see provider usage below the
 rail controls. The ring number is the percentage left, with a reset countdown
 and a pace mark for a known weekly reset. Tap for the usage window, percentages
-used and left, reset time, available pacing details, and Refresh. The Weekly
-Usage source also offers Hide provider, which updates its visibility setting.
+used and left, reset time, available pacing details, a week-to-date usage
+history graph against even pace, and Refresh. When a weekly provider has fewer
+than two in-window samples, or when history is unavailable (such as on the
+Usage Tracker fallback or without a reset time), the popover shows a muted
+collecting or unavailable note; non-weekly and errored providers omit the
+weekly graph. The Weekly Usage source also offers Hide provider, which updates
+its visibility setting.
 The stack scrolls when the rail runs out of space. Expanding the rail, unfolding
 the phone, or opening a bb sheet closes the detail popover and hides the rings.
 
