@@ -58,7 +58,31 @@ describe("usage RPC responses", () => {
     expect(usagePluginUnavailable(null)).toBe(false);
   });
 
-  it("uses Tracker preferences and preserves a scoped weekly window and an unknown provider ID", () => {
+  it("keeps the Tracker snapshot when Claude omits kind and classifies weekly limits by label", () => {
+    const week = {
+      label: "Weekly limit", usedPercent: 30, barPercent: 30, cost: null,
+      resetsAt: new Date(now + 84 * hour).toISOString(),
+    };
+    const session = { ...week, label: "Current session", usedPercent: 80, barPercent: 80 };
+    const provider = { status: "ok", accountEmail: null, message: null, planLabel: null };
+    const usage = trackerUsageSchema.parse({
+      fetchedAt: new Date(now).toISOString(),
+      host: { id: null, name: null },
+      providers: [
+        { ...provider, id: "claudeCode", name: "Claude", windows: [session, week] },
+        { ...provider, id: "codex", name: "Codex", windows: [{ ...week, label: "7-day limit", kind: "custom" }] },
+      ],
+    });
+    const { items } = normalizeTrackerUsage(usage, { enabledProviderIds: ["claudeCode", "codex"] });
+
+    expect(items).toMatchObject([
+      { providerId: "claude-code", weekly: { kind: null, label: "Weekly limit" }, other: [{ kind: null, label: "Current session" }] },
+      { providerId: "codex", weekly: { label: "7-day limit" }, other: [] },
+    ]);
+    expect(usageRing(items[0], now)).toMatchObject({ value: "70", expectedRemaining: 50 });
+  });
+
+  it("uses Tracker preferences, preserves scoped usage, and maps Antigravity to its directory ID", () => {
     const week = { kind: "weekly", label: "Weekly limit", usedPercent: 25, resetsAt: null };
     const scoped = { ...week, label: "Fable", usedPercent: 50 };
     const cost = { kind: "credits", label: "Credits", usedPercent: null, resetsAt: null };
@@ -67,11 +91,11 @@ describe("usage RPC responses", () => {
       fetchedAt: new Date(now).toISOString(),
       providers: [
         claude,
-        { ...claude, id: "acp-antigravity", name: "Antigravity" },
+        { ...claude, id: "antigravity", name: "Antigravity" },
         { ...claude, id: "grok", status: "not_installed" },
         { ...claude, id: "codex" },
       ],
-    }), trackerPreferencesSchema.parse({ enabledProviderIds: ["claudeCode", "acp-antigravity", "grok"] }));
+    }), trackerPreferencesSchema.parse({ enabledProviderIds: ["claudeCode", "antigravity", "grok"] }));
     expect(data?.items.map(({ providerId }) => providerId)).toEqual(["claude-code", "acp-antigravity"]);
     expect(data?.items[0]).toMatchObject({
       weekly: week, scopedWeekly: [scoped], other: [],

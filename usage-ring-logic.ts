@@ -45,6 +45,7 @@ export const trackerUsageSchema = z.object({
     message: z.string().nullable().optional(),
     planLabel: z.string().nullable().optional(),
     windows: z.array(usageWindow.omit({ model: true }).extend({
+      kind: usageWindow.shape.kind.optional().transform((kind) => kind ?? null),
       usedPercent: z.number().nullable(),
     })),
   })),
@@ -56,6 +57,7 @@ export function usagePluginUnavailable(error: unknown) {
 }
 
 const trackerProviderIds: Record<string, string> = {
+  antigravity: "acp-antigravity",
   claudeCode: "claude-code",
   cursor: "acp-cursor",
   grok: "acp-grok",
@@ -67,6 +69,10 @@ export type RailUsageItem = z.infer<typeof provider> & { name?: string };
 export interface RailUsageSnapshot {
   items: RailUsageItem[];
   error: string | null;
+}
+
+function isTrackerWeeklyWindow(window: UsageWindow) {
+  return window.kind === "weekly" || /week|seven day|7 day|7-day/i.test(window.label);
 }
 
 export function normalizeTrackerUsage(
@@ -81,16 +87,16 @@ export function normalizeTrackerUsage(
       const windows = item.windows.flatMap((window) => window.usedPercent === null
         ? []
         : [{ ...window, usedPercent: window.usedPercent, model: null }]);
-      const weekly = windows.find((window) => window.kind === "weekly" && /^weekly\b/i.test(window.label)) ?? null;
+      const weeklyWindows = windows.filter(isTrackerWeeklyWindow);
       return [{
         providerId: Object.hasOwn(trackerProviderIds, item.id) ? trackerProviderIds[item.id] : item.id,
         name: item.name,
         status: item.status,
         message: item.message ?? null,
         planLabel: item.planLabel ?? null,
-        weekly,
-        scopedWeekly: windows.filter((window) => window.kind === "weekly" && window !== weekly),
-        other: windows.filter((window) => window.kind !== "weekly"),
+        weekly: weeklyWindows[0] ?? null,
+        scopedWeekly: weeklyWindows.slice(1),
+        other: windows.filter((window) => !isTrackerWeeklyWindow(window)),
       }];
     }),
   };
