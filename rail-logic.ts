@@ -630,6 +630,7 @@ export interface UsageRailMetrics {
   railSide: Side;
   railWidth: number;
   controlsBottom: number;
+  stackBottom?: number;
   centre: number;
   viewportWidth: number;
   viewportTop: number;
@@ -647,7 +648,7 @@ export function planUsageRailStack(metrics: UsageRailMetrics | null, itemCount: 
   const gap = 8;
   const top = Math.max(metrics.controlsBottom + 12, metrics.viewportTop);
   const viewportBottom = metrics.viewportTop + metrics.viewportHeight - Math.max(12, metrics.safeAreaBottom);
-  const maxHeight = Math.floor(viewportBottom - top);
+  const maxHeight = Math.floor(Math.min(viewportBottom, metrics.stackBottom ?? viewportBottom) - top);
   if (maxHeight < width) return null;
   return {
     left,

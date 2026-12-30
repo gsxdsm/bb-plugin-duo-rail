@@ -174,6 +174,7 @@ function publishUsageRail(next: UsageRailMetrics | null) {
     next.railSide === previous.railSide &&
     next.railWidth === previous.railWidth &&
     next.controlsBottom === previous.controlsBottom &&
+    next.stackBottom === previous.stackBottom &&
     next.centre === previous.centre &&
     next.viewportWidth === previous.viewportWidth &&
     next.viewportTop === previous.viewportTop &&
@@ -403,6 +404,7 @@ html[${ATTR_TOP_ROW}] [data-testid="app-sidebar-trigger-overlay"] { top: var(${V
 html[${ATTR_TOP_ROW}] [${ATTR_STATUS_CLEAR}] { padding-top: var(${VAR_STATUS_BOTTOM}, 0px) !important; }
 html[${ATTR_LEFT_SLOT}] [data-testid="app-page-header-content-row"] { padding-left: var(${VAR_ROW_PAD_LEFT}) !important; }
 [${ATTR_RAIL_ROOM}] { margin-bottom: ${ROW_TOGGLE_SIZE + 8}px !important; }
+[${ATTR_RAIL_ROOM}="usage"] { margin-bottom: calc(${ROW_TOGGLE_SIZE + 8}px + min(30dvh, 232px)) !important; }
 header[${ATTR_TOP_ROW_HEADER}="full"] {
   height: var(${VAR_ROW_HEIGHT}, var(--bb-app-chrome-row-height, 3rem)) !important;
   display: flex !important;
@@ -667,7 +669,8 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
     const sidebar = settings.closest<HTMLElement>('[data-sidebar="sidebar"]');
     const sx = settings.getBoundingClientRect();
     const centreX = sx.left + sx.width / 2;
-    const icon = Array.from(sidebar?.querySelectorAll<HTMLElement>("button, a") ?? []).find((el) => {
+    const icon = sidebar?.querySelector<HTMLElement>('[data-testid="app-nav-rail"] button') ??
+      Array.from(sidebar?.querySelectorAll<HTMLElement>("button, a") ?? []).find((el) => {
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.bottom <= sx.top && Math.abs(r.left + r.width / 2 - centreX) <= 10;
     });
@@ -680,9 +683,10 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
     if (scroller && scroller !== sidebar && !scroller.contains(settings)) {
       if (railRoom !== scroller) {
         clearRailRoom();
-        scroller.setAttribute(ATTR_RAIL_ROOM, "");
         railRoom = scroller;
       }
+      const room = s.showUsageRings && s.mode !== "off" ? "usage" : "";
+      if (scroller.getAttribute(ATTR_RAIL_ROOM) !== room) scroller.setAttribute(ATTR_RAIL_ROOM, room);
     } else clearRailRoom();
     const sb = settings.getBoundingClientRect();
     return {
@@ -1052,7 +1056,7 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
       parseFloat(s.railSide === "right" ? probeStyle.paddingRight : probeStyle.paddingLeft) || 0;
     const top = Math.max(parseFloat(probeStyle.paddingTop) || 0, railBlockHeight(s)) + 12;
     const compact = s.showUsageRings && s.mode !== "off" && expandedSide(s) === null &&
-      !s.nativeExpanded && !isUnfoldedWindow(window, s.windowLayout);
+      !s.nativeExpanded;
     const offset = compact && rail >= 44 ? Math.min(6, (rail - 44) / 2) : 6;
     const centre = s.railSide === "right" ? window.innerWidth - rail / 2 - offset : rail / 2 + offset;
     let left = Math.round(Math.min(
@@ -1077,23 +1081,45 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
   const measureUsageRail = () => {
     const s = getState();
     if (!s.showUsageRings || s.mode === "off" || s.railSide === null ||
-        s.nativeExpanded || expandedSide(s) !== null || isUnfoldedWindow(window, s.windowLayout) ||
-        sidebarButton.hidden || document.body.querySelector(EXTERNAL_OVERLAY)) {
+        document.body.querySelector(EXTERNAL_OVERLAY)) {
       publishUsageRail(null);
       return;
     }
     const insets = getComputedStyle(probe);
-    const sidebar = sidebarButton.getBoundingClientRect();
     const viewport = window.visualViewport;
-    publishUsageRail({
-      railSide: s.railSide,
-      railWidth: parseFloat(s.railSide === "right" ? insets.paddingRight : insets.paddingLeft) || 0,
-      controlsBottom: sidebar.bottom,
-      centre: sidebar.left + sidebar.width / 2,
+    const screen = {
       viewportWidth: window.innerWidth,
       viewportTop: viewport?.offsetTop ?? 0,
       viewportHeight: viewport?.height ?? window.innerHeight,
       safeAreaBottom: parseFloat(insets.paddingBottom) || 0,
+    };
+    if (s.nativeExpanded && isUnfoldedWindow(window, s.windowLayout) &&
+        railRoom?.getAttribute(ATTR_RAIL_ROOM) === "usage") {
+      const icons = railRoom.getBoundingClientRect();
+      const restore = toggle.getBoundingClientRect();
+      const centre = icons.left + icons.width / 2;
+      if (icons.width < 44 || icons.left < 0 || icons.right > window.innerWidth ||
+          Math.abs(centre - restore.left - restore.width / 2) > 10) {
+        publishUsageRail(null);
+        return;
+      }
+      publishUsageRail({
+        ...screen, railSide: "left", railWidth: icons.right, centre,
+        controlsBottom: icons.bottom, stackBottom: restore.top - 8,
+      });
+      return;
+    }
+    if (s.nativeExpanded || expandedSide(s) !== null || sidebarButton.hidden) {
+      publishUsageRail(null);
+      return;
+    }
+    const sidebar = sidebarButton.getBoundingClientRect();
+    publishUsageRail({
+      ...screen,
+      railSide: s.railSide,
+      railWidth: parseFloat(s.railSide === "right" ? insets.paddingRight : insets.paddingLeft) || 0,
+      controlsBottom: sidebar.bottom,
+      centre: sidebar.left + sidebar.width / 2,
     });
   };
 
@@ -1220,8 +1246,12 @@ function mountLayout({ signal }: { signal: AbortSignal }) {
   // The header row and bb's sidebar toggle mount (and change size) after this
   // script, as threads load and the sidebar opens or closes.
   const shellObserver = new ResizeObserver(() => measure());
+  // A sheet hides Restore as well as the rings. On dismissal re-find Settings
+  // and its scroller even if the viewport and hidden sidebar button never resize.
+  shellObserver.observe(toggle);
   const observed = new Set<Element>();
   const OBSERVE = [
+    '[data-testid="app-nav-rail"] > :first-child',
     "[data-app-content-shell]",
     'header:has([data-testid="app-page-header-content-row"])',
     '[data-testid="app-page-header-content-row"]',

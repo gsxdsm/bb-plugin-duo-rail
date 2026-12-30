@@ -30,7 +30,7 @@ export default async function plugin(bb: BbPluginApi) {
     },
     showUsageRings: {
       type: "boolean",
-      label: "Show usage rings in the compact side rail",
+      label: "Show usage rings in folded and unfolded rails",
       default: true,
     },
     sideInset: {

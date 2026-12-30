@@ -965,6 +965,24 @@ describe("planUsageRailStack", () => {
     });
   });
 
+  it("shows rings below the restored controls on either unfolded edge", () => {
+    const wide = { ...folded, viewportWidth: 951, viewportHeight: 669 };
+    expect(planUsageRailStack({ ...wide, centre: 911 }, 3)?.left).toBe(886);
+    expect(planUsageRailStack({ ...wide, railSide: "left", centre: 40 }, 3)?.left).toBe(15);
+  });
+
+  it("scrolls above Restore in the unfolded dock and respects the keyboard", () => {
+    const dock: UsageRailMetrics = {
+      ...folded, viewportWidth: 951, railSide: "left", centre: 30, railWidth: 60,
+      controlsBottom: 350, stackBottom: 530,
+    };
+    expect(planUsageRailStack(dock, 5)).toMatchObject({
+      left: 7, top: 362, maxHeight: 168, scrollable: true,
+    });
+    expect(planUsageRailStack({ ...dock, viewportHeight: 460 }, 5)?.maxHeight).toBe(74);
+    expect(planUsageRailStack({ ...dock, stackBottom: 400 }, 1)).toBeNull();
+  });
+
   it("scrolls for extra providers or a taller camera block", () => {
     expect(planUsageRailStack(folded, 6)?.scrollable).toBe(true);
     expect(planUsageRailStack({ ...folded, controlsBottom: 426 }, 5)?.scrollable).toBe(true);

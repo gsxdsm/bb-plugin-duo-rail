@@ -40,10 +40,12 @@ toggle stays clear of the status bar. If any pane
 that reaches the clock cannot fit, the page uses the normal layout below the
 status band.
 
-## Compact usage rings
+## Usage rings
 
-On a folded iPhone Duo, restore the side rail to see provider usage below the
-rail controls. Each ring shows the percentage left and the time to reset.
+Restore the side rail on either Duo screen to see usage below the controls.
+When the unfolded screen is expanded natively, rings also appear in the
+docked navigation rail above Restore. The stack scrolls to reach extra providers.
+Each ring shows the percentage left and the time to reset.
 A pace mark appears when the provider reports a weekly reset. Tap a ring for
 the usage window, percentages used and left, pacing details, a week-to-date
 usage history graph against even pace, and Refresh. When fewer than two
