@@ -5,6 +5,7 @@ import {
   paceTick,
   paceLabels,
   normalizeTrackerUsage,
+  normalizeWeeklyUsage,
   trackerPreferencesSchema,
   trackerUsageSchema,
   weeklySnapshotSchema,
@@ -328,5 +329,40 @@ it.each([5, 10])("keeps the displayed pace accurate just above %i points", bound
   expect(paceLabels(boundary + 0.04)).toEqual({
     summary: `>${boundary} pts ahead of pace`,
     balance: `<−${boundary} pts`,
+  });
+});
+
+describe("model-scoped Antigravity weeks from older Weekly Usage versions", () => {
+  const gemini = { ...item.weekly!, label: "Gemini Models: Weekly Limit", model: "Gemini", usedPercent: 92.69 };
+  const claude = { ...gemini, label: "Claude and GPT models: Weekly Limit", model: "Claude and GPT", usedPercent: 0, resetsAt: null };
+  const fiveHour = { ...gemini, kind: "five-hour", label: "Gemini Models: Five Hour Limit", usedPercent: 0.4 };
+  function snapshot(at: number, overrides: Partial<RailUsageItem> = {}) {
+    return weeklySnapshotSchema.parse({
+      fetchedAt: at, error: null, hiddenProviders: [],
+      providers: [{ ...item, weekly: null, scopedWeekly: [claude, gemini], other: [fiveHour], ...overrides }],
+    });
+  }
+
+  it("shows 7% weekly remaining, keeps other limits and ignores unrelated history", () => {
+    const [reading] = normalizeWeeklyUsage(snapshot(now)).items;
+    expect(usageRing(reading, now)).toMatchObject({ window: gemini, value: "7" });
+    expect(reading.scopedWeekly).toEqual([claude]);
+    expect(reading.other).toEqual([fiveHour]);
+    expect(reading.history).toEqual([{ at: now, usedPercent: 92.69 }]);
+  });
+
+  it("uses separate provider polls for the graph and starts over on a family switch", () => {
+    const first = normalizeWeeklyUsage(snapshot(now - hour));
+    const cached = normalizeWeeklyUsage(snapshot(now - hour), first);
+    expect(usageHistoryGraph(cached.items[0], now).kind).toBe("collecting");
+    const next = normalizeWeeklyUsage(snapshot(now), cached);
+    expect(usageHistoryGraph(next.items[0], now).kind).toBe("ready");
+    const changed = normalizeWeeklyUsage(snapshot(now + hour, { scopedWeekly: [claude] }), next);
+    expect(changed.items[0].history).toEqual([{ at: now + hour, usedPercent: 0 }]);
+  });
+
+  it("uses upstream primary history as-is and leaves other providers alone", () => {
+    expect(normalizeWeeklyUsage(snapshot(now, { weekly: gemini })).items[0].history).toEqual(item.history);
+    expect(normalizeWeeklyUsage(snapshot(now, { providerId: "claude-code" })).items[0].weekly).toBeNull();
   });
 });

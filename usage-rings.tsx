@@ -16,6 +16,7 @@ import {
   paceLabels,
   hiddenProvidersSchema,
   normalizeTrackerUsage,
+  normalizeWeeklyUsage,
   resetTime,
   ringArc,
   usageHistoryGraph,
@@ -36,6 +37,10 @@ const TRACK = ringArc(100) ?? "";
 const clock = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
 
 export const usageRailCss = `
+.bb-duo-usage-ring, .bb-duo-usage-popover {
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
 .bb-duo-usage-stack {
   position: fixed;
   z-index: 45;
@@ -68,7 +73,7 @@ export const usageRailCss = `
 .bb-duo-usage-ring[aria-expanded="true"], .bb-duo-usage-ring:active {
   background: color-mix(in oklab, var(--ink) 8%, transparent);
 }
-.bb-duo-usage-face { position: relative; aspect-ratio: 1; }
+.bb-duo-usage-face { position: relative; max-width: 43px; font-size: 10px; aspect-ratio: 1; }
 .bb-duo-usage-face > svg { display: block; width: 100%; height: 100%; }
 .bb-duo-usage-track { stroke: color-mix(in oklab, var(--ink) 22%, transparent); }
 .bb-duo-usage-tick { stroke: color-mix(in oklab, var(--ink) 78%, var(--canvas)); }
@@ -80,18 +85,19 @@ export const usageRailCss = `
   align-items: center;
   line-height: 1;
 }
-.bb-duo-usage-icon { top: 17%; height: 31%; font-weight: 650; }
+.bb-duo-usage-icon { top: 16%; height: 30%; font-weight: 650; }
 .bb-duo-usage-icon > * { width: 31%; height: 100%; }
 .bb-duo-usage-countdown {
-  top: 51%;
-  font-size: var(--text-2xs, 0.625rem);
+  top: 48%;
+  font-size: 8px;
+  font-weight: 600;
   color: var(--muted-foreground);
   white-space: nowrap;
 }
 .bb-duo-usage-value {
-  bottom: 0;
-  font-size: var(--text-xs, 0.75rem);
-  font-weight: 650;
+  bottom: -4%;
+  font-size: 10px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 .bb-duo-usage-popover {
@@ -102,20 +108,22 @@ export const usageRailCss = `
   container: duo-usage / inline-size;
   box-sizing: border-box;
   border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 12px;
+  border-radius: 20px;
+  padding: 16px;
   background: var(--popover);
   color: var(--popover-foreground);
   box-shadow: 0 6px 24px color-mix(in oklab, var(--ink) 17%, transparent);
-  font-size: var(--text-sm, 0.8125rem);
+  font-size: 12px;
   line-height: 1.4;
 }
-.bb-duo-usage-popover h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 650; }
+.bb-duo-usage-popover h2 { font-size: 14px; display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 650; }
 .bb-duo-usage-popover h2 > [aria-hidden] { width: 1em; height: 1em; }
 .bb-duo-usage-popover p { margin: 6px 0; overflow-wrap: anywhere; }
-.bb-duo-usage-headline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-weight: 600; }
-.bb-duo-usage-headline strong { font-size: 1.25rem; }
-.bb-duo-usage-meter { position: relative; height: 6px; margin: 12px 0; background: color-mix(in srgb, currentColor 16%, transparent); border-radius: 6px; }
+.bb-duo-usage-headline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; font-size: 14px; font-weight: 600; }
+.bb-duo-usage-headline strong { font-size: 18px; }
+.bb-duo-usage-headline small { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--muted-foreground); }
+.bb-duo-usage-meter-row { display: flex; align-items: center; gap: 5px; color: var(--muted-foreground); }
+.bb-duo-usage-meter { flex: 1; color: var(--popover-foreground); position: relative; height: 6px; margin: 12px 0; background: color-mix(in srgb, currentColor 16%, transparent); border-radius: 6px; }
 .bb-duo-usage-meter div { background: var(--pace); border-radius: inherit; height: 100%; }
 .bb-duo-usage-meter i { position: absolute; top: -3px; width: 2px; height: 12px; background: currentColor; transform: translateX(-50%); }
 .bb-duo-usage-popover dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(6rem, 100%), 1fr)); gap: 6px; margin: 10px 0; }
@@ -123,9 +131,9 @@ export const usageRailCss = `
   .bb-duo-usage-popover dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .bb-duo-usage-popover dl div:nth-child(4) { grid-column: 1 / -1; }
 }
-.bb-duo-usage-popover dl div { background: var(--secondary); border-radius: 10px; padding: 8px; }
+.bb-duo-usage-popover dl div { background: var(--secondary); border-radius: 10px; padding: 8px 10px; }
 .bb-duo-usage-popover dt { color: var(--muted-foreground); font-size: .75rem; }
-.bb-duo-usage-popover dd { margin: 0; font-size: .95rem; font-weight: 650; overflow-wrap: anywhere; }
+.bb-duo-usage-popover dd { margin: 0; font-size: 17px; font-weight: 650; overflow-wrap: anywhere; }
 .bb-duo-usage-popover ul { margin: 8px 0; padding: 8px 0 0; border-top: 1px solid var(--border); list-style: none; }
 .bb-duo-usage-popover li + li { margin-top: 4px; }
 .bb-duo-usage-popover footer { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -156,12 +164,18 @@ export const usageRailCss = `
   height: auto;
   color: var(--muted-foreground);
   fill: currentColor;
-  font-size: 10px;
+  font-size: 8px;
 }
 @container duo-usage (max-width: 19rem) {
   .bb-duo-usage-history svg { font-size: 12px; }
+  .bb-duo-usage-headline small { width: 100%; }
 }
-.bb-duo-usage-legend { display: flex; gap: 4px 10px; flex-wrap: wrap; color: var(--muted-foreground); font-size: .7rem; }
+.bb-duo-usage-long-date { display: none; }
+@container duo-usage (min-width: 26rem) {
+  .bb-duo-usage-long-date { display: inline; }
+  .bb-duo-usage-short-date { display: none; }
+}
+.bb-duo-usage-legend { display: flex; gap: 4px 10px; flex-wrap: wrap; color: var(--muted-foreground); font-size: 10px; }
 .bb-duo-usage-legend i { display: inline-block; width: 14px; margin: 0 4px 3px 0; border-top: 2px solid var(--pace); }
 .bb-duo-usage-popover .bb-duo-usage-history-note {
   margin: 0;
@@ -175,12 +189,12 @@ type UsageSource = {
   snapshot: RailUsageSnapshot;
 };
 
-async function loadUsage(plugins: PluginBrowserBbSdk["plugins"], signal: AbortSignal): Promise<UsageSource | null> {
+async function loadUsage(plugins: PluginBrowserBbSdk["plugins"], signal: AbortSignal, previous?: RailUsageSnapshot): Promise<UsageSource | null> {
   try {
     const snapshot = await plugins.callRpc({
       pluginId: WEEKLY, method: "usage_snapshot", input: {}, outputSchema: weeklySnapshotSchema, signal,
     });
-    return { pluginId: WEEKLY, snapshot };
+    return { pluginId: WEEKLY, snapshot: normalizeWeeklyUsage(snapshot, previous) };
   } catch (error) {
     if (signal.aborted || !usagePluginUnavailable(error)) throw error;
   }
@@ -202,6 +216,7 @@ function useUsage(active: boolean) {
   const [source, setSource] = useState<UsageSource | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
+  const previousWeekly = useRef<RailUsageSnapshot | undefined>(undefined);
   const scope = useRef<{ actions: AbortController; read: AbortController | null } | null>(null);
 
   const read = useCallback(async () => {
@@ -213,8 +228,10 @@ function useUsage(active: boolean) {
     session.read = request;
     setNow(Date.now());
     try {
-      const next = await loadUsage(sdk.plugins, request.signal);
+      const next = await loadUsage(sdk.plugins, request.signal, previousWeekly.current);
       if (request.signal.aborted) return false;
+      previousWeekly.current = next?.pluginId === WEEKLY ? next.snapshot : undefined;
+      setNow(Date.now());
       setSource(next);
       setReadError(null);
       return next !== null;
@@ -293,6 +310,9 @@ function percent(value: number) {
   return `${Math.round(value)}%`;
 }
 
+const fullDate = new Intl.DateTimeFormat(undefined, {
+  weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+});
 const dayLabel = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
 function UsageHistorySection({ graph, busy }: { graph: UsageHistoryGraph; busy: boolean }) {
@@ -307,7 +327,7 @@ function UsageHistorySection({ graph, busy }: { graph: UsageHistoryGraph; busy: 
   const last = points[points.length - 1];
   return (
     <div className="bb-duo-usage-history" aria-busy={busy}>
-      <div className="bb-duo-usage-history-label">History since {clock.format(first.at)}</div>
+      <div className="bb-duo-usage-history-label">History since {clock.format(first.at)} · {formatCompactDuration(last.at - first.at)}</div>
       <svg viewBox="-38 -19 326 143" role="img"
         aria-label={`Weekly quota remaining from ${percent(100 - first.y)} to ${percent(100 - last.y)} against even pace`}>
         {[0, 50, 100].map(y => <g key={y}>
@@ -327,9 +347,12 @@ function UsageHistorySection({ graph, busy }: { graph: UsageHistoryGraph; busy: 
               fill="currentColor" stroke="var(--popover)" strokeWidth="1.25" />;
           })}
         </g>
-        <text y="116">{dayLabel.format(graph.start)}</text>
-        <text y="116" x={width / 2} textAnchor="middle">{dayLabel.format((graph.start + graph.reset) / 2)}</text>
-        <text y="116" x={width} textAnchor="end">{dayLabel.format(graph.reset)}</text>
+        {[graph.start, (graph.start + graph.reset) / 2, graph.reset].map((at, i) => (
+          <text key={at} y="116" x={i * width / 2} textAnchor={i === 0 ? "start" : i === 1 ? "middle" : "end"}>
+            <tspan className="bb-duo-usage-short-date">{dayLabel.format(at)}</tspan>
+            <tspan className="bb-duo-usage-long-date">{fullDate.format(at)}</tspan>
+          </text>
+        ))}
       </svg>
       <div className="bb-duo-usage-legend">
         <span><i />Weekly left</span>
@@ -386,19 +409,22 @@ function UsageDetails({
         width: `min(30rem, ${metrics.viewportWidth - safeEdge - 12}px)`,
       }}
     >
-      <h2 id={`${id}-heading`}><ProviderMark item={item} entry={entry} />{name}</h2>
+      <h2 id={`${id}-heading`}><ProviderMark item={item} entry={entry} />{name} usage</h2>
       {item.planLabel && <p>{item.planLabel}</p>}
       {reading.window ? (
         <>
-          <p>{reading.window.label} · {100 - Math.round(reading.remaining)}% used</p>
+          <p className="bb-duo-usage-history-label">{reading.window.label} · {100 - Math.round(reading.remaining)}% used</p>
           <div className="bb-duo-usage-headline">
             <strong>{reading.value}% left</strong>
-            {item.weekly && <span style={{ color: "var(--pace)" }}>{reading.pace}</span>}
+            {item.weekly && <span style={{ color: "var(--pace)" }}>{reading.pace.toLowerCase()}</span>}
+            <small>{reading.reset === null ? "Reset unavailable" : `Resets ${clock.format(reading.reset)} · in ${reading.countdown}`}</small>
           </div>
-          <p className="bb-duo-usage-history-label">{reading.reset === null ? "Reset unavailable" : `Resets ${clock.format(reading.reset)} · in ${reading.countdown}`}</p>
-          <div className="bb-duo-usage-meter" aria-hidden>
-            <div style={{ width: reading.remaining + "%" }} />
-            {reading.expectedRemaining !== null && <i style={{ left: reading.expectedRemaining + "%" }} />}
+          <div className="bb-duo-usage-meter-row" aria-hidden>
+            <div className="bb-duo-usage-meter">
+              <div style={{ width: reading.remaining + "%" }} />
+              {reading.expectedRemaining !== null && <i style={{ left: reading.expectedRemaining + "%" }} />}
+            </div>
+            {reading.value}% left
           </div>
           {labels && <p style={{ color: "var(--pace)" }}>
             {labels.summary}
@@ -508,7 +534,7 @@ function UsageStack({ metrics, layout, source }: {
         const opened = item === selected;
         const arc = reading.window ? ringArc(reading.remaining) : null;
         const label = reading.window ? [
-          name, `${reading.value}% left`, item.weekly && reading.pace, reading.countdown && `resets in ${reading.countdown}`,
+          name, reading.window.label, `${reading.value}% left`, item.weekly && reading.pace, reading.countdown && `resets in ${reading.countdown}`,
         ].filter(Boolean).join(", ") : `${name}, ${reading.status}`;
         return (
           <button key={item.providerId} type="button" className="bb-duo-usage-ring"
@@ -516,7 +542,7 @@ function UsageStack({ metrics, layout, source }: {
             onClick={(event) => setSelection(opened ? null : { id: item.providerId, button: event.currentTarget })}
           >
             <span className="bb-duo-usage-face" data-tone={reading.tone} style={{ width: layout.ringSize }} aria-hidden>
-              <svg viewBox="0 0 50 50" aria-hidden="true" fill="none" strokeWidth="3.5" strokeLinecap="round">
+              <svg viewBox="0 0 50 50" aria-hidden="true" fill="none" strokeWidth="3.8" strokeLinecap="round">
                 <path className="bb-duo-usage-track" d={TRACK} />
                 {arc && <path stroke={reading.tone ? colors[reading.tone] : undefined} d={arc} />}
                 {reading.window && reading.expectedRemaining !== null &&

@@ -32,9 +32,10 @@ export const weeklySnapshotSchema = z.object({
   error: z.string().nullable(),
   providers: z.array(provider),
   hiddenProviders: z.array(z.string()),
-}).transform(({ error, providers, hiddenProviders }) => {
+}).transform(({ fetchedAt, error, providers, hiddenProviders }) => {
   const hidden = new Set(hiddenProviders);
   return {
+    fetchedAt,
     items: providers.filter((item) => item.status !== "not_installed" && !hidden.has(item.providerId)),
     error,
   };
@@ -79,6 +80,36 @@ export type RailUsageItem = Omit<z.infer<typeof provider>, "history"> & {
 export interface RailUsageSnapshot {
   items: RailUsageItem[];
   error: string | null;
+}
+
+// Older Weekly Usage snapshots put all Antigravity weeks in scopedWeekly
+// and provide no corresponding history. Sample only distinct provider polls.
+export function normalizeWeeklyUsage(
+  snapshot: z.infer<typeof weeklySnapshotSchema>,
+  previous?: RailUsageSnapshot,
+): RailUsageSnapshot {
+  const { fetchedAt, error } = snapshot;
+  const items = snapshot.items.map((item) => {
+    if (item.providerId !== "acp-antigravity" || item.weekly || item.status !== "ok") return item;
+    const active = item.scopedWeekly.filter(w => (resetTime(w) ?? 0) > (fetchedAt ?? 0));
+    const candidates = active.length ? active : [...item.scopedWeekly];
+    const weekly = candidates.sort((a, b) =>
+      b.usedPercent - a.usedPercent || (a.model ?? "").localeCompare(b.model ?? "")
+    )[0];
+    if (!weekly) return item;
+    const prior = previous?.items.find(p => p.providerId === item.providerId);
+    let history = prior?.weekly && prior.weekly.model === weekly.model &&
+      prior.weekly.label === weekly.label && prior.weekly.resetsAt === weekly.resetsAt
+      ? prior.history ?? [] : [];
+    const last = history.at(-1);
+    if (fetchedAt !== null && (!last || fetchedAt > last.at)) {
+      if (last && weekly.usedPercent + 5 < last.usedPercent) history = [];
+      const sample = { at: fetchedAt, usedPercent: weekly.usedPercent };
+      history = [...history.filter(p => p.at >= fetchedAt - WEEK), sample].slice(-1024);
+    }
+    return { ...item, weekly, scopedWeekly: item.scopedWeekly.filter(w => w !== weekly), history };
+  });
+  return { items, error };
 }
 
 function isTrackerWeeklyWindow(window: UsageWindow) {
