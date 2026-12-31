@@ -15,3 +15,9 @@ The plugin acts when it finds a side inset in portrait, or in landscape on the u
 - **Rail-side inset**: points to keep clear on the rail side while expanded. Default 0.
 
 With a bb iOS app that supports native rail expansion (iOS 27.1 or later), expanding also moves the status bar to the top of the window and gives bb the full width; Restore puts it back in the rail. Older apps keep the status bar in the rail, and the plugin keeps bb's interface clear of it.
+
+## Usage rings
+
+Restore the rail and tap a provider to check your remaining allowance, reset time, daily budget and weekly graph. Dotted lines mark estimates. Set your own pace colors in plugin settings.
+
+Install Weekly Usage for weekly history or Usage Tracker for current readings. Quotas depend on the providers you sign into and may require a paid plan. The rail layout works without either usage plugin.

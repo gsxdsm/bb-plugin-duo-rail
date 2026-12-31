@@ -1,7 +1,7 @@
 {
   "name": "bb-plugin-duo-rail",
   "version": "0.5.9",
-  "description": "Expands the bb chat into the folded iPhone Duo side rail while keeping UI clear of the camera and status bar.",
+  "description": "See weekly quota rings and pace graphs on iPhone Duo, or expand chat into the side rail while keeping the camera clear.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -14,7 +14,7 @@
   },
   "bb": {
     "name": "Duo Rail",
-    "description": "Expands the bb chat into the folded iPhone Duo side rail while keeping UI clear of the camera and status bar.",
+    "description": "See weekly quota rings and pace graphs on iPhone Duo, or expand chat into the side rail while keeping the camera clear.",
     "branding": {
       "icon": "Smartphone"
     },
@@ -40,5 +40,22 @@
   },
   "scripts": {
     "test": "vitest run"
+  },
+  "keywords": [
+    "bb-plugin",
+    "iphone",
+    "foldable",
+    "sidebar",
+    "quota",
+    "pacing"
+  ],
+  "bbMarketplace": {
+    "category": "themes-and-appearance",
+    "secondaryCategories": [
+      "token-usage-and-limits"
+    ],
+    "screenshots": [
+      "./screenshots/weekly-pace.png"
+    ]
   }
 }
