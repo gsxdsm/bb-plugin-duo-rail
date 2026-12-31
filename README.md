@@ -60,6 +60,24 @@ settings. If Weekly Usage is unavailable, Duo Rail reads the enabled providers
 from Usage Tracker. Turn the rings off in Settings → Plugins → Duo Rail or run
 `bb plugin config duo-rail set showUsageRings false`.
 
+### Weekly pace colors
+
+Open **Settings → Plugins → Duo Rail** to change the three pace colors.
+Use six-digit hex values. For example, run
+`bb plugin config duo-rail set paceYellow '#DEB43B'` to restore the default yellow.
+
+- `paceGreen` (#70B789) covers usage below pace and up to 5 percentage points ahead.
+- `paceYellow` (#DEB43B) covers more than 5 through 10 points ahead.
+- `paceRed` (#EF6262) covers more than 10 points ahead.
+
+The ring, meter and graph share the same color. For example, using 24% of
+a quota after 16% of the week puts you 8 points ahead, in yellow. The graph
+shows quota remaining. Its diagonal marks even pace, the vertical line marks
+now, and dashed colored segments bridge gaps longer than 30 minutes.
+The 24-hour change appears only when readings near both endpoints exist.
+Without a usable weekly reset, the ring uses the same colors based on usage
+alone (green below 75%, yellow from 75% to under 90%, red from 90%).
+
 ## Install
 
 ```

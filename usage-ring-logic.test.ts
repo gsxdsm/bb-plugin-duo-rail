@@ -1,7 +1,9 @@
+import { defaults, paceColors } from "./pace-colors";
 import { describe, expect, it } from "vitest";
 import {
   formatCompactDuration,
   paceTick,
+  paceLabels,
   normalizeTrackerUsage,
   trackerPreferencesSchema,
   trackerUsageSchema,
@@ -150,10 +152,11 @@ describe("usage rings", () => {
 
   it.each([
     [30, "healthy", "Under pace"],
-    [43, "warning", "On pace"],
-    [57, "warning", "On pace"],
-    [70, "warning", "Ahead of pace"],
-    [71, "critical", "Well ahead of pace"],
+    [50, "healthy", "On pace"],
+    [55, "healthy", "On pace"],
+    [55.1, "warning", "Ahead of pace"],
+    [60, "warning", "Ahead of pace"],
+    [60.1, "critical", "Well ahead of pace"],
   ])("uses the pacing thresholds for %i%% used halfway through the week", (usedPercent, tone, pace) => {
     const weekly = { label: "Weekly limit", model: null, kind: "weekly", usedPercent, resetsAt: new Date(now + 84 * hour).toISOString() };
     expect(usageRing({ ...item, weekly }, now)).toMatchObject({ tone, pace });
@@ -199,13 +202,13 @@ describe("usage history graph", () => {
         { at: now + hour, usedPercent: 90 },
       ],
     }, now);
-    expect(graph).toEqual({
+    expect(graph).toMatchObject({
       kind: "ready",
       width: 280,
-      height: 32,
-      path: "M70.0,32.0 L140.0,0.0",
+      height: 100,
+      gaps: "M70.0,0.0 L140.0,100.0",
       nowX: 140,
-      pointCount: 2,
+      lastDay: null,
     });
     const pastReset = usageHistoryGraph({
       ...item,
@@ -215,13 +218,13 @@ describe("usage history graph", () => {
         { at: reset + hour, usedPercent: 95 },
       ],
     }, reset + 2 * hour);
-    expect(pastReset).toEqual({
+    expect(pastReset).toMatchObject({
       kind: "ready",
       width: 280,
-      height: 32,
-      path: "M0.0,32.0 L280.0,6.4",
+      height: 100,
+      gaps: "M0.0,0.0 L280.0,80.0",
       nowX: 280,
-      pointCount: 2,
+      lastDay: null,
     });
   });
 
@@ -266,13 +269,13 @@ describe("usage history graph", () => {
   });
 
   it("supports Antigravity across ready, collecting, and Tracker-fallback states", () => {
-    expect(usageHistoryGraph(item, now)).toEqual({
+    expect(usageHistoryGraph(item, now)).toMatchObject({
       kind: "ready",
       width: 280,
-      height: 32,
-      path: "M70.0,24.0 L140.0,12.8",
+      height: 100,
+      gaps: "M70.0,25.0 L140.0,60.0",
       nowX: 140,
-      pointCount: 2,
+      lastDay: null,
     });
     expect(usageHistoryGraph({ ...item, history: [{ at: now, usedPercent: 60 }] }, now)).toEqual({
       kind: "collecting",
@@ -294,5 +297,36 @@ describe("usage history graph", () => {
       kind: "unavailable",
       reason: "Usage history unavailable.",
     });
+  });
+});
+
+it("uses weekly pace even near exhaustion", () => {
+  const weekly = { ...item.weekly!, usedPercent: 95, resetsAt: new Date(now + 8 * hour).toISOString() };
+  expect(usageRing({ ...item, weekly }, now)).toMatchObject({ tone: "healthy" });
+});
+
+it("applies custom colors independently and rejects invalid CSS", () => {
+  expect(paceColors({ paceGreen: "#123abc", paceYellow: "url(x)", paceRed: "red" }))
+    .toEqual({ ...defaults, healthy: "#123abc" });
+});
+
+it("connects frequent readings and reports a measured daily change", () => {
+  const history = [
+    { at: now - 24 * hour, usedPercent: 45 },
+    { at: now - hour / 6, usedPercent: 59 },
+    { at: now, usedPercent: 60 },
+  ];
+  expect(usageHistoryGraph({ ...item, history }, now)).toMatchObject({
+    path: "M100.0,45.0 M139.7,59.0 L140.0,60.0",
+    gaps: "M100.0,45.0 L139.7,59.0",
+    lastDay: 15,
+  });
+});
+
+it.each([5, 10])("keeps the displayed pace accurate just above %i points", boundary => {
+  expect(paceLabels(boundary).summary).toBe(`${boundary} pts ahead of pace`);
+  expect(paceLabels(boundary + 0.04)).toEqual({
+    summary: `>${boundary} pts ahead of pace`,
+    balance: `<−${boundary} pts`,
   });
 });

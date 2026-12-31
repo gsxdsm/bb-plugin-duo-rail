@@ -134,6 +134,16 @@ export function resetTime(window: UsageWindow) {
   return Number.isFinite(reset) ? reset : null;
 }
 
+export function paceLabels(delta: number) {
+  const magnitude = Number(Math.abs(delta).toFixed(1));
+  const crossed = (magnitude === 5 || magnitude === 10) && delta > magnitude;
+  return {
+    summary: magnitude === 0 ? "On pace"
+      : `${crossed ? ">" : ""}${magnitude} pts ${delta < 0 ? "behind" : "ahead of"} pace`,
+    balance: `${crossed ? "<" : ""}${magnitude === 0 ? "" : delta < 0 ? "+" : "−"}${magnitude} pts`,
+  };
+}
+
 export function usageRing(item: RailUsageItem, now: number) {
   if (item.status !== "ok") return { window: null, value: "!", tone: null, status: item.message ?? {
     unauthenticated: "Sign in to see usage.",
@@ -156,15 +166,19 @@ export function usageRing(item: RailUsageItem, now: number) {
   const expectedRemaining = weeklyTimeLeft === null ? null : clampPercent(100 * weeklyTimeLeft / WEEK);
   const elapsed = expectedRemaining === null ? null : (100 - expectedRemaining) / 100;
   const delta = expectedRemaining === null ? null : expectedRemaining - remaining;
-  const pace = delta === null ? "Pace unavailable" : delta > 20 ? "Well ahead of pace"
-    : delta > 7 ? "Ahead of pace" : delta < -7 ? "Under pace" : "On pace";
-  const tone = used >= 90 || (delta !== null && delta > 20) ? "critical"
-    : (delta === null ? used >= 75 : delta >= -7) ? "warning" : "healthy";
+  const pace = delta === null ? "Pace unavailable" : delta > 10 ? "Well ahead of pace"
+    : delta > 5 ? "Ahead of pace" : delta < -5 ? "Under pace" : "On pace";
+  // Keep the absolute usage fallback only when there is no weekly clock.
+  const tone: "healthy" | "warning" | "critical" = delta === null
+    ? used >= 90 ? "critical" : used >= 75 ? "warning" : "healthy"
+    : delta > 10 ? "critical" : delta > 5 ? "warning" : "healthy";
 
+  const projected = elapsed !== null && elapsed >= 0.02 ? used / elapsed : null;
   return {
     window, value: String(Math.round(remaining)), used, remaining, reset, countdown, tone, pace,
-    expectedRemaining,
-    projected: elapsed !== null && elapsed >= 0.02 ? used / elapsed : null,
+    expectedRemaining, delta,
+    projected,
+    earlyBy: projected !== null && projected > 100 ? WEEK * (1 - 100 / projected) : null,
     dailyBudget: weeklyTimeLeft === null ? null : remaining / Math.max(weeklyTimeLeft / DAY, 1 / 24),
   };
 }
@@ -188,13 +202,25 @@ export function paceTick(percentage: number) {
 }
 
 const HISTORY_WIDTH = 280;
-const HISTORY_HEIGHT = 32;
+const HISTORY_HEIGHT = 100;
 
 export type UsageHistoryGraph =
   | { kind: "hidden" }
   | { kind: "unavailable"; reason: string }
   | { kind: "collecting"; message: string }
-  | { kind: "ready"; width: 280; height: 32; path: string; nowX: number; pointCount: number };
+  | {
+      kind: "ready";
+      start: number;
+      reset: number;
+      width: number;
+      height: number;
+      nowX: number;
+      points: { at: number; x: number; y: number }[];
+      path: string;
+      gaps: string;
+      area: string;
+      lastDay: number | null;
+    };
 
 export function usageHistoryGraph(item: RailUsageItem, now: number): UsageHistoryGraph {
   if (item.status !== "ok" || item.weekly === null) return { kind: "hidden" };
@@ -211,18 +237,34 @@ export function usageHistoryGraph(item: RailUsageItem, now: number): UsageHistor
   if (points.length < 2) return { kind: "collecting", message: "Collecting usage history…" };
 
   const x = (at: number) => ((at - start) / WEEK) * HISTORY_WIDTH;
-  const y = (usedPercent: number) => HISTORY_HEIGHT - (clampPercent(usedPercent) / 100) * HISTORY_HEIGHT;
-  const path = points
-    .map((sample, index) => `${index === 0 ? "M" : "L"}${x(sample.at).toFixed(1)},${y(sample.usedPercent).toFixed(1)}`)
-    .join(" ");
-  const nowX = Math.min(HISTORY_WIDTH, Math.max(0, x(now)));
-
+  // Remaining quota falls from 100% at the top to 0% at the bottom.
+  const samples = points.map(({ at, usedPercent }) => ({ at, x: x(at), y: clampPercent(usedPercent) }));
+  const first = samples[0];
+  const last = samples[samples.length - 1];
+  const move = (sample: typeof first) => `${sample.x.toFixed(1)},${sample.y.toFixed(1)}`;
+  let path = `M${move(first)}`;
+  let gaps = "";
+  let area = path;
+  for (let i = 1; i < samples.length; i++) {
+    const previous = samples[i - 1];
+    const current = samples[i];
+    const line = ` L${move(current)}`;
+    // Weekly Usage normally samples every ten minutes.
+    if (current.at - previous.at > 30 * MINUTE) {
+      gaps += `M${move(previous)}${line}`;
+      path += ` M${move(current)}`;
+    } else {
+      path += line;
+    }
+    area += line;
+  }
+  area += ` V${HISTORY_HEIGHT} H${first.x} Z`;
+  const yesterday = [...samples].reverse().find(sample => sample.at <= now - DAY);
+  const lastDay = yesterday && now - DAY - yesterday.at <= 30 * MINUTE && now - last.at <= 30 * MINUTE
+    ? last.y - yesterday.y : null;
   return {
-    kind: "ready",
-    width: HISTORY_WIDTH,
-    height: HISTORY_HEIGHT,
-    path,
-    nowX,
-    pointCount: points.length,
+    kind: "ready", start, reset, width: HISTORY_WIDTH, height: HISTORY_HEIGHT,
+    nowX: Math.min(HISTORY_WIDTH, Math.max(0, x(now))),
+    points: samples, path, gaps, area, lastDay,
   };
 }

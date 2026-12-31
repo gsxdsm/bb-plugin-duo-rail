@@ -4,13 +4,16 @@ import {
   experimental_ProviderIcon as ProviderIcon,
   experimental_useProviders,
   useSdk,
+  useSettings,
   type PluginBrowserBbSdk,
 } from "@get-bb/plugin-sdk/app";
+import { paceColors } from "./pace-colors";
 import { planUsageRailStack, type UsageRailMetrics } from "./rail-logic";
 import {
   clampPercent,
   formatCompactDuration,
   paceTick,
+  paceLabels,
   hiddenProvidersSchema,
   normalizeTrackerUsage,
   resetTime,
@@ -69,10 +72,6 @@ export const usageRailCss = `
 .bb-duo-usage-face > svg { display: block; width: 100%; height: 100%; }
 .bb-duo-usage-track { stroke: color-mix(in oklab, var(--ink) 22%, transparent); }
 .bb-duo-usage-tick { stroke: color-mix(in oklab, var(--ink) 78%, var(--canvas)); }
-.bb-duo-usage-face[data-tone="healthy"] { --bb-duo-usage-color: var(--success); }
-.bb-duo-usage-face[data-tone="warning"] { --bb-duo-usage-color: var(--warning); }
-.bb-duo-usage-face[data-tone="critical"] { --bb-duo-usage-color: var(--destructive); }
-.bb-duo-usage-arc { stroke: var(--bb-duo-usage-color); }
 .bb-duo-usage-icon, .bb-duo-usage-countdown, .bb-duo-usage-value {
   position: absolute;
   inset-inline: 0;
@@ -100,6 +99,7 @@ export const usageRailCss = `
   z-index: 46;
   overflow-y: auto;
   overscroll-behavior: contain;
+  container: duo-usage / inline-size;
   box-sizing: border-box;
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -113,8 +113,19 @@ export const usageRailCss = `
 .bb-duo-usage-popover h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 650; }
 .bb-duo-usage-popover h2 > [aria-hidden] { width: 1em; height: 1em; }
 .bb-duo-usage-popover p { margin: 6px 0; overflow-wrap: anywhere; }
-.bb-duo-usage-popover dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0; }
-.bb-duo-usage-popover dd { margin: 0; text-align: end; }
+.bb-duo-usage-headline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-weight: 600; }
+.bb-duo-usage-headline strong { font-size: 1.25rem; }
+.bb-duo-usage-meter { position: relative; height: 6px; margin: 12px 0; background: color-mix(in srgb, currentColor 16%, transparent); border-radius: 6px; }
+.bb-duo-usage-meter div { background: var(--pace); border-radius: inherit; height: 100%; }
+.bb-duo-usage-meter i { position: absolute; top: -3px; width: 2px; height: 12px; background: currentColor; transform: translateX(-50%); }
+.bb-duo-usage-popover dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(6rem, 100%), 1fr)); gap: 6px; margin: 10px 0; }
+@container duo-usage (min-width: 19rem) {
+  .bb-duo-usage-popover dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .bb-duo-usage-popover dl div:nth-child(4) { grid-column: 1 / -1; }
+}
+.bb-duo-usage-popover dl div { background: var(--secondary); border-radius: 10px; padding: 8px; }
+.bb-duo-usage-popover dt { color: var(--muted-foreground); font-size: .75rem; }
+.bb-duo-usage-popover dd { margin: 0; font-size: .95rem; font-weight: 650; overflow-wrap: anywhere; }
 .bb-duo-usage-popover ul { margin: 8px 0; padding: 8px 0 0; border-top: 1px solid var(--border); list-style: none; }
 .bb-duo-usage-popover li + li { margin-top: 4px; }
 .bb-duo-usage-popover footer { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -142,11 +153,16 @@ export const usageRailCss = `
 .bb-duo-usage-history svg {
   display: block;
   width: 100%;
-  height: 32px;
+  height: auto;
+  color: var(--muted-foreground);
+  fill: currentColor;
+  font-size: 10px;
 }
-.bb-duo-usage-history-pace { stroke: color-mix(in oklab, var(--muted-foreground) 40%, transparent); }
-.bb-duo-usage-history-now { stroke: var(--border); }
-.bb-duo-usage-history-line { stroke: var(--primary); }
+@container duo-usage (max-width: 19rem) {
+  .bb-duo-usage-history svg { font-size: 12px; }
+}
+.bb-duo-usage-legend { display: flex; gap: 4px 10px; flex-wrap: wrap; color: var(--muted-foreground); font-size: .7rem; }
+.bb-duo-usage-legend i { display: inline-block; width: 14px; margin: 0 4px 3px 0; border-top: 2px solid var(--pace); }
 .bb-duo-usage-popover .bb-duo-usage-history-note {
   margin: 0;
   font-size: var(--text-xs, 0.75rem);
@@ -277,57 +293,58 @@ function percent(value: number) {
   return `${Math.round(value)}%`;
 }
 
+const dayLabel = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+
 function UsageHistorySection({ graph, busy }: { graph: UsageHistoryGraph; busy: boolean }) {
   if (graph.kind === "hidden") return null;
+  if (graph.kind !== "ready") return (
+    <p className="bb-duo-usage-history-note" aria-busy={busy}>
+      {graph.kind === "collecting" ? graph.message : graph.reason}
+    </p>
+  );
+  const { width, height, points, nowX } = graph;
+  const first = points[0];
+  const last = points[points.length - 1];
   return (
-    <div className="bb-duo-usage-history" aria-busy={busy || undefined}>
-      {graph.kind === "ready" ? (
-        <>
-          <div className="bb-duo-usage-history-label">Weekly usage vs. pace</div>
-          <svg
-            viewBox={`0 0 ${graph.width} ${graph.height}`}
-            preserveAspectRatio="none"
-            role="img"
-            aria-label="Weekly usage so far against pace"
-          >
-            <line
-              className="bb-duo-usage-history-pace"
-              x1={0}
-              y1={graph.height}
-              x2={graph.width}
-              y2={0}
-              strokeDasharray="3 3"
-              strokeWidth={1}
-            />
-            <line
-              className="bb-duo-usage-history-now"
-              x1={graph.nowX}
-              y1={0}
-              x2={graph.nowX}
-              y2={graph.height}
-              strokeWidth={1}
-            />
-            <path
-              className="bb-duo-usage-history-line"
-              d={graph.path}
-              fill="none"
-              strokeWidth={1.75}
-              strokeLinejoin="round"
-            />
-          </svg>
-        </>
-      ) : (
-        <p className="bb-duo-usage-history-note">
-          {graph.kind === "collecting" ? graph.message : graph.reason}
-        </p>
-      )}
+    <div className="bb-duo-usage-history" aria-busy={busy}>
+      <div className="bb-duo-usage-history-label">History since {clock.format(first.at)}</div>
+      <svg viewBox="-38 -19 326 143" role="img"
+        aria-label={`Weekly quota remaining from ${percent(100 - first.y)} to ${percent(100 - last.y)} against even pace`}>
+        {[0, 50, 100].map(y => <g key={y}>
+          <line y1={y} y2={y} x2={width} stroke="currentColor" opacity=".25" strokeDasharray={y === 50 ? "2 3" : undefined} />
+          <text x="-5" y={y + 3} textAnchor="end">{100 - y}%</text>
+        </g>)}
+        <line x2={width} y2={height} stroke="currentColor" strokeDasharray="4 4" opacity=".8" />
+        <line x1={nowX} x2={nowX} y2={height} stroke="currentColor" />
+        <text x={Math.min(nowX, width - 12)} y="-6" textAnchor="middle">Now</text>
+        <g color="var(--pace)">
+          <path d={graph.area} fill="currentColor" opacity=".11" />
+          <path d={graph.path} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+          <path d={graph.gaps} fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="4 3" />
+          {points.map(({ x, y }, i) => {
+            if (i !== 0 && i !== points.length - 1 && points.length > 36) return null;
+            return <circle key={i} cx={x} cy={y} r={i === 0 ? 4 : 2.8}
+              fill="currentColor" stroke="var(--popover)" strokeWidth="1.25" />;
+          })}
+        </g>
+        <text y="116">{dayLabel.format(graph.start)}</text>
+        <text y="116" x={width / 2} textAnchor="middle">{dayLabel.format((graph.start + graph.reset) / 2)}</text>
+        <text y="116" x={width} textAnchor="end">{dayLabel.format(graph.reset)}</text>
+      </svg>
+      <div className="bb-duo-usage-legend">
+        <span><i />Weekly left</span>
+        {graph.gaps && <span><i style={{ borderTopStyle: "dashed" }} />Estimated gap</span>}
+        <span><i style={{ borderTop: "1px dashed currentColor" }} />Even pace</span>
+        <span><b style={{ color: "var(--pace)" }}>●</b> First reading</span>
+      </div>
     </div>
   );
 }
 
 function UsageDetails({
-  id, item, entry, name, metrics, top, source, dismiss,
+  id, item, entry, name, metrics, top, source, dismiss, colors,
 }: {
+  colors: ReturnType<typeof paceColors>;
   id: string;
   item: RailUsageItem;
   entry: ProviderEntry | undefined;
@@ -345,10 +362,11 @@ function UsageDetails({
   }, [item.providerId]);
 
   const reading = usageRing(item, source.now);
+  const labels = reading.window && reading.delta !== null ? paceLabels(reading.delta) : null;
   const graph = usageHistoryGraph(item, source.now);
   const bottom = metrics.viewportTop + metrics.viewportHeight - Math.max(12, metrics.safeAreaBottom);
   const firstTop = metrics.viewportTop + 12;
-  const panelTop = Math.max(firstTop, Math.min(top, bottom - 380));
+  const panelTop = Math.max(firstTop, Math.min(top, bottom - 590));
   const safeEdge = metrics.railWidth + 12;
   const secondary = [...item.scopedWeekly, ...item.other].filter((window) => window !== reading.window);
   return (
@@ -361,27 +379,39 @@ function UsageDetails({
       data-bb-duo-usage-popover=""
       className="bb-duo-usage-popover"
       style={{
+        ...{ "--pace": reading.tone ? colors[reading.tone] : "currentColor" },
         [metrics.railSide]: safeEdge,
         top: panelTop,
         maxHeight: bottom - panelTop,
-        width: `min(19rem, ${metrics.viewportWidth - safeEdge - 12}px)`,
+        width: `min(30rem, ${metrics.viewportWidth - safeEdge - 12}px)`,
       }}
     >
       <h2 id={`${id}-heading`}><ProviderMark item={item} entry={entry} />{name}</h2>
       {item.planLabel && <p>{item.planLabel}</p>}
       {reading.window ? (
         <>
-          <p><strong>{reading.value}% left</strong> · {100 - Math.round(reading.remaining)}% used</p>
-          <p>{reading.window.label}</p>
-          <dl>
-            <dt>Reset</dt>
-            <dd>{reading.reset === null ? "Unavailable" : `${reading.countdown} · ${clock.format(reading.reset)}`}</dd>
-            {item.weekly !== null && <>
-              <dt>Pacing</dt><dd>{reading.pace}</dd>
-              {reading.projected !== null && <><dt>Projected at reset</dt><dd>{percent(reading.projected)}</dd></>}
-              {reading.dailyBudget !== null && <><dt>Daily budget</dt><dd>{percent(reading.dailyBudget)} / day</dd></>}
-            </>}
-          </dl>
+          <p>{reading.window.label} · {100 - Math.round(reading.remaining)}% used</p>
+          <div className="bb-duo-usage-headline">
+            <strong>{reading.value}% left</strong>
+            {item.weekly && <span style={{ color: "var(--pace)" }}>{reading.pace}</span>}
+          </div>
+          <p className="bb-duo-usage-history-label">{reading.reset === null ? "Reset unavailable" : `Resets ${clock.format(reading.reset)} · in ${reading.countdown}`}</p>
+          <div className="bb-duo-usage-meter" aria-hidden>
+            <div style={{ width: reading.remaining + "%" }} />
+            {reading.expectedRemaining !== null && <i style={{ left: reading.expectedRemaining + "%" }} />}
+          </div>
+          {labels && <p style={{ color: "var(--pace)" }}>
+            {labels.summary}
+            {reading.earlyBy !== null &&
+              ` · At this rate you’d run out ~${formatCompactDuration(reading.earlyBy)} before reset`}
+          </p>}
+          {labels && <dl>
+            <div><dt>vs. pace</dt><dd style={{ color: "var(--pace)" }}>{labels.balance}</dd></div>
+            <div><dt>Daily budget</dt><dd>{reading.dailyBudget?.toFixed(1)}%/day</dd></div>
+            <div><dt>At reset</dt><dd>{reading.projected === null ? "—" : percent(clampPercent(100 - reading.projected)) + " left"}</dd></div>
+            {graph.kind === "ready" && graph.lastDay !== null &&
+              <div><dt>Used last 24h</dt><dd>{graph.lastDay > 0 ? "+" : ""}{Number(graph.lastDay.toFixed(1))} pts</dd></div>}
+          </dl>}
           <UsageHistorySection graph={graph} busy={busy === "refresh"} />
         </>
       ) : <p>{reading.status}</p>}
@@ -433,6 +463,8 @@ function UsageStack({ metrics, layout, source }: {
   source: ReturnType<typeof useUsage>;
 }) {
   const { providers } = experimental_useProviders();
+  const { values } = useSettings();
+  const colors = paceColors(values ?? {});
   const dialogId = useId();
   const [selection, setSelection] = useState<{ id: string; button: HTMLButtonElement } | null>(null);
   const selected = source.items.find((item) => item.providerId === selection?.id);
@@ -476,7 +508,7 @@ function UsageStack({ metrics, layout, source }: {
         const opened = item === selected;
         const arc = reading.window ? ringArc(reading.remaining) : null;
         const label = reading.window ? [
-          name, `${reading.value}% left`, reading.countdown && `resets in ${reading.countdown}`,
+          name, `${reading.value}% left`, item.weekly && reading.pace, reading.countdown && `resets in ${reading.countdown}`,
         ].filter(Boolean).join(", ") : `${name}, ${reading.status}`;
         return (
           <button key={item.providerId} type="button" className="bb-duo-usage-ring"
@@ -486,7 +518,7 @@ function UsageStack({ metrics, layout, source }: {
             <span className="bb-duo-usage-face" data-tone={reading.tone} style={{ width: layout.ringSize }} aria-hidden>
               <svg viewBox="0 0 50 50" aria-hidden="true" fill="none" strokeWidth="3.5" strokeLinecap="round">
                 <path className="bb-duo-usage-track" d={TRACK} />
-                {arc && <path className="bb-duo-usage-arc" d={arc} />}
+                {arc && <path stroke={reading.tone ? colors[reading.tone] : undefined} d={arc} />}
                 {reading.window && reading.expectedRemaining !== null &&
                   <line className="bb-duo-usage-tick" strokeWidth="1.5" {...paceTick(reading.expectedRemaining)} />}
               </svg>
@@ -499,7 +531,7 @@ function UsageStack({ metrics, layout, source }: {
       })}
     </section>
     {selected && selection && (
-      <UsageDetails key={selected.providerId} id={dialogId} item={selected} entry={entries.get(selected.providerId)}
+      <UsageDetails colors={colors} key={selected.providerId} id={dialogId} item={selected} entry={entries.get(selected.providerId)}
         name={nameOf(selected)} metrics={metrics} top={selection.button.getBoundingClientRect().top}
         source={source} dismiss={() => setSelection(null)}
       />
