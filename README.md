@@ -48,10 +48,11 @@ docked navigation rail above Restore. The stack scrolls to reach extra providers
 Each ring shows the percentage left and the time to reset.
 A pace mark appears when the provider reports a weekly reset. Tap a ring for
 the usage window, percentages used and left, pacing details, a week-to-date
-usage history graph against even pace, and Refresh. When fewer than two
-in-window samples exist or history is not supplied (for example on the Usage
-Tracker fallback or when reset time is unknown), the popover shows an honest
-collecting or unavailable note instead of inventing a line. Weekly Usage also
+usage history graph against even pace, and Refresh. For Antigravity, a dotted line estimates
+usage from 100% remaining at the start of the week to the first reading,
+or to the current reading if there is no history. This needs a weekly reset
+time. Estimates never count toward the 24-hour total. Other providers need
+two readings for a graph. Weekly Usage also
 offers Hide provider, which updates its shared visibility setting. A missing
 reading is shown as a dash or a warning.
 
@@ -73,7 +74,7 @@ Use six-digit hex values. For example, run
 The ring, meter and graph share the same color. For example, using 24% of
 a quota after 16% of the week puts you 8 points ahead, in yellow. The graph
 shows quota remaining. Its diagonal marks even pace, the vertical line marks
-now, and dashed colored segments bridge gaps longer than 30 minutes.
+now, and dotted colored segments bridge gaps longer than 30 minutes.
 The 24-hour change appears only when readings near both endpoints exist.
 Without a usable weekly reset, the ring uses the same colors based on usage
 alone (green below 75%, yellow from 75% to under 90%, red from 90%).

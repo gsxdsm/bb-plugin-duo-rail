@@ -230,12 +230,12 @@ describe("usage history graph", () => {
   });
 
   it("reports collecting when fewer than two in-window samples exist", () => {
-    expect(usageHistoryGraph({ ...item, history: [] }, now)).toEqual({
+    expect(usageHistoryGraph({ ...item, providerId: "codex", history: [] }, now)).toEqual({
       kind: "collecting",
       message: "Collecting usage history…",
     });
     expect(usageHistoryGraph({
-      ...item,
+      ...item, providerId: "codex",
       history: [
         { at: now - 200 * hour, usedPercent: 15 },
         { at: now, usedPercent: 60 },
@@ -247,7 +247,7 @@ describe("usage history graph", () => {
   });
 
   it("reports truthful unavailable states for Tracker fallback and unknown reset times", () => {
-    expect(usageHistoryGraph({ ...item, history: null }, now)).toEqual({
+    expect(usageHistoryGraph({ ...item, providerId: "codex", history: null }, now)).toEqual({
       kind: "unavailable",
       reason: "Usage history unavailable.",
     });
@@ -269,7 +269,7 @@ describe("usage history graph", () => {
     expect(usageHistoryGraph({ ...item, weekly: null, other: [session] }, now)).toEqual({ kind: "hidden" });
   });
 
-  it("supports Antigravity across ready, collecting, and Tracker-fallback states", () => {
+  it("interpolates missing Antigravity history without adding artificial samples", () => {
     expect(usageHistoryGraph(item, now)).toMatchObject({
       kind: "ready",
       width: 280,
@@ -278,10 +278,16 @@ describe("usage history graph", () => {
       nowX: 140,
       lastDay: null,
     });
-    expect(usageHistoryGraph({ ...item, history: [{ at: now, usedPercent: 60 }] }, now)).toEqual({
-      kind: "collecting",
-      message: "Collecting usage history…",
-    });
+    for (const history of [[], [{ at: now, usedPercent: 60 }]]) {
+      expect(usageHistoryGraph({ ...item, history }, now)).toMatchObject({
+        kind: "ready", estimate: "M0,0 L140.0,60.0", lastDay: null,
+        points: [{ at: now, x: 140, y: 60 }],
+      });
+    }
+    expect(usageHistoryGraph(item, now)).toMatchObject({ estimate: "M0,0 L70.0,25.0" });
+    expect(usageHistoryGraph({ ...item, history: [{ at: now - 84 * hour, usedPercent: 0 }] }, now))
+      .toMatchObject({ kind: "ready", estimate: "" });
+    expect(usageHistoryGraph({ ...item, history: [] }, now + 85 * hour).kind).toBe("collecting");
     const tracker = normalizeTrackerUsage(
       trackerUsageSchema.parse({
         fetchedAt: new Date(now).toISOString(),
@@ -294,9 +300,8 @@ describe("usage history graph", () => {
       }),
       trackerPreferencesSchema.parse({ enabledProviderIds: ["antigravity"] }),
     );
-    expect(usageHistoryGraph(tracker.items[0], now)).toEqual({
-      kind: "unavailable",
-      reason: "Usage history unavailable.",
+    expect(usageHistoryGraph(tracker.items[0], now)).toMatchObject({
+      kind: "ready", estimate: "M0,0 L140.0,60.0",
     });
   });
 });
@@ -354,7 +359,8 @@ describe("model-scoped Antigravity weeks from older Weekly Usage versions", () =
   it("uses separate provider polls for the graph and starts over on a family switch", () => {
     const first = normalizeWeeklyUsage(snapshot(now - hour));
     const cached = normalizeWeeklyUsage(snapshot(now - hour), first);
-    expect(usageHistoryGraph(cached.items[0], now).kind).toBe("collecting");
+    expect(cached.items[0].history).toHaveLength(1);
+    expect(usageHistoryGraph(cached.items[0], now).kind).toBe("ready");
     const next = normalizeWeeklyUsage(snapshot(now), cached);
     expect(usageHistoryGraph(next.items[0], now).kind).toBe("ready");
     const changed = normalizeWeeklyUsage(snapshot(now + hour, { scopedWeekly: [claude] }), next);

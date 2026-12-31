@@ -311,7 +311,7 @@ function percent(value: number) {
 }
 
 const fullDate = new Intl.DateTimeFormat(undefined, {
-  weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+  month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
 });
 const dayLabel = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
@@ -327,9 +327,9 @@ function UsageHistorySection({ graph, busy }: { graph: UsageHistoryGraph; busy: 
   const last = points[points.length - 1];
   return (
     <div className="bb-duo-usage-history" aria-busy={busy}>
-      <div className="bb-duo-usage-history-label">History since {clock.format(first.at)} · {formatCompactDuration(last.at - first.at)}</div>
+      <div className="bb-duo-usage-history-label">{points.length === 1 ? "Estimated since reset" : `History since ${clock.format(first.at)} · ${formatCompactDuration(last.at - first.at)}`}</div>
       <svg viewBox="-38 -19 326 143" role="img"
-        aria-label={`Weekly quota remaining from ${percent(100 - first.y)} to ${percent(100 - last.y)} against even pace`}>
+        aria-label={`Weekly quota remaining: ${percent(100 - last.y)} against even pace.${graph.estimate || graph.gaps ? " Dotted segments are estimates." : ""}`}>
         {[0, 50, 100].map(y => <g key={y}>
           <line y1={y} y2={y} x2={width} stroke="currentColor" opacity=".25" strokeDasharray={y === 50 ? "2 3" : undefined} />
           <text x="-5" y={y + 3} textAnchor="end">{100 - y}%</text>
@@ -338,9 +338,11 @@ function UsageHistorySection({ graph, busy }: { graph: UsageHistoryGraph; busy: 
         <line x1={nowX} x2={nowX} y2={height} stroke="currentColor" />
         <text x={Math.min(nowX, width - 12)} y="-6" textAnchor="middle">Now</text>
         <g color="var(--pace)">
+          {graph.estimate && <path d={graph.estimate} fill="none" stroke="currentColor"
+            strokeWidth="2" strokeLinecap="round" strokeDasharray="0.1 4" />}
           <path d={graph.area} fill="currentColor" opacity=".11" />
           <path d={graph.path} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
-          <path d={graph.gaps} fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="4 3" />
+          <path d={graph.gaps} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeDasharray="0.1 4" />
           {points.map(({ x, y }, i) => {
             if (i !== 0 && i !== points.length - 1 && points.length > 36) return null;
             return <circle key={i} cx={x} cy={y} r={i === 0 ? 4 : 2.8}
@@ -356,7 +358,7 @@ function UsageHistorySection({ graph, busy }: { graph: UsageHistoryGraph; busy: 
       </svg>
       <div className="bb-duo-usage-legend">
         <span><i />Weekly left</span>
-        {graph.gaps && <span><i style={{ borderTopStyle: "dashed" }} />Estimated gap</span>}
+        {(graph.estimate || graph.gaps) && <span><i style={{ borderTopStyle: "dotted" }} />Interpolated</span>}
         <span><i style={{ borderTop: "1px dashed currentColor" }} />Even pace</span>
         <span><b style={{ color: "var(--pace)" }}>●</b> First reading</span>
       </div>
@@ -389,7 +391,7 @@ function UsageDetails({
   const graph = usageHistoryGraph(item, source.now);
   const bottom = metrics.viewportTop + metrics.viewportHeight - Math.max(12, metrics.safeAreaBottom);
   const firstTop = metrics.viewportTop + 12;
-  const panelTop = Math.max(firstTop, Math.min(top, bottom - 590));
+  const panelTop = Math.max(firstTop, Math.min(top, bottom - 620));
   const safeEdge = metrics.railWidth + 12;
   const secondary = [...item.scopedWeekly, ...item.other].filter((window) => window !== reading.window);
   return (
@@ -446,7 +448,7 @@ function UsageDetails({
           {secondary.map((window, index) => {
             const reset = resetTime(window);
             return <li key={index}>
-              {window.label}{window.model && ` (${window.model})`} · {percent(clampPercent(window.usedPercent))} used
+              {window.label}{window.model && !window.label.includes(window.model) && ` (${window.model})`} · {percent(clampPercent(window.usedPercent))} used
               {reset !== null && ` · ${formatCompactDuration(reset - source.now)}`}
             </li>;
           })}

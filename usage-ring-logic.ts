@@ -167,11 +167,12 @@ export function resetTime(window: UsageWindow) {
 
 export function paceLabels(delta: number) {
   const magnitude = Number(Math.abs(delta).toFixed(1));
+  const unit = magnitude === 1 ? "pt" : "pts";
   const crossed = (magnitude === 5 || magnitude === 10) && delta > magnitude;
   return {
     summary: magnitude === 0 ? "On pace"
-      : `${crossed ? ">" : ""}${magnitude} pts ${delta < 0 ? "behind" : "ahead of"} pace`,
-    balance: `${crossed ? "<" : ""}${magnitude === 0 ? "" : delta < 0 ? "+" : "−"}${magnitude} pts`,
+      : `${crossed ? ">" : ""}${magnitude} ${unit} ${delta < 0 ? "behind" : "ahead of"} pace`,
+    balance: `${crossed ? "<" : ""}${magnitude === 0 ? "" : delta < 0 ? "+" : "−"}${magnitude} ${unit}`,
   };
 }
 
@@ -248,6 +249,7 @@ export type UsageHistoryGraph =
       nowX: number;
       points: { at: number; x: number; y: number }[];
       path: string;
+      estimate: string;
       gaps: string;
       area: string;
       lastDay: number | null;
@@ -255,17 +257,22 @@ export type UsageHistoryGraph =
 
 export function usageHistoryGraph(item: RailUsageItem, now: number): UsageHistoryGraph {
   if (item.status !== "ok" || item.weekly === null) return { kind: "hidden" };
-  if (item.history === null) return { kind: "unavailable", reason: "Usage history unavailable." };
+  const antigravity = item.providerId === "acp-antigravity";
+  if (!antigravity && item.history === null) return { kind: "unavailable", reason: "Usage history unavailable." };
 
   const reset = resetTime(item.weekly);
   if (reset === null) return { kind: "unavailable", reason: "Usage history unavailable (reset time unknown)." };
 
   const start = reset - WEEK;
   const end = Math.min(now, reset);
-  const points = item.history
+  const interpolate = antigravity && start <= now && now < reset;
+  const points = (item.history ?? [])
     .filter((sample) => sample.at >= start && sample.at <= end)
     .sort((a, b) => a.at - b.at);
-  if (points.length < 2) return { kind: "collecting", message: "Collecting usage history…" };
+  if (interpolate && points.length === 0) {
+    points.push({ at: now, usedPercent: item.weekly.usedPercent });
+  }
+  if (!interpolate && points.length < 2) return { kind: "collecting", message: "Collecting usage history…" };
 
   const x = (at: number) => ((at - start) / WEEK) * HISTORY_WIDTH;
   // Remaining quota falls from 100% at the top to 0% at the bottom.
@@ -273,6 +280,8 @@ export function usageHistoryGraph(item: RailUsageItem, now: number): UsageHistor
   const first = samples[0];
   const last = samples[samples.length - 1];
   const move = (sample: typeof first) => `${sample.x.toFixed(1)},${sample.y.toFixed(1)}`;
+  // Keep the full-allowance assumption out of measured samples and daily stats.
+  const estimate = interpolate && first.at > start ? `M0,0 L${move(first)}` : "";
   let path = `M${move(first)}`;
   let gaps = "";
   let area = path;
@@ -296,6 +305,6 @@ export function usageHistoryGraph(item: RailUsageItem, now: number): UsageHistor
   return {
     kind: "ready", start, reset, width: HISTORY_WIDTH, height: HISTORY_HEIGHT,
     nowX: Math.min(HISTORY_WIDTH, Math.max(0, x(now))),
-    points: samples, path, gaps, area, lastDay,
+    points: samples, path, estimate, gaps, area, lastDay,
   };
 }
