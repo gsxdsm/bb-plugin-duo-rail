@@ -1,9 +1,9 @@
 ---
-name: duo-rail
-description: Explain or configure the Duo Rail bb plugin, which expands the bb chat into the folded iPhone Duo side rail while keeping UI clear of the camera and status bar.
+name: duo-rail-classic
+description: Explain or configure the Duo Rail Classic bb plugin, which expands the bb chat into the folded iPhone Duo side rail while keeping UI clear of the camera and status bar.
 ---
 
-# Duo Rail
+# Duo Rail Classic
 
 Duo Rail changes bb's layout on a folded iPhone Duo. The cover screen keeps a
 side rail. The top of the rail holds the camera and the iOS status bar (time,
@@ -116,7 +116,8 @@ its visibility setting.
 The stack scrolls when the rail runs out of space. Opening a bb sheet hides the rings.
 
 Duo Rail reads cached Weekly Usage data and honors its hidden providers. It
-uses Usage Tracker's enabled providers if Weekly Usage is unavailable. A dash
+uses the enabled providers from Usage Tracker Plus, or from Usage Tracker if
+Plus is unavailable, when Weekly Usage is not installed. A dash
 means no usage window was reported and an exclamation mark means the reading
 failed or needs sign-in.
 
@@ -128,11 +129,11 @@ it already sets one) and restores it when unloaded. This applies whatever the
 focus on wide screens such as the unfolded Duo. bb only sizes fields to 16px
 below 768pt, and while zoomed, bb's layout stops following the keyboard.
 Trade-off: inside the bb iOS app it usually also disables pinch-to-zoom on
-the page. Remove it once get-bb/bb#7511 ships.
+the page.
 
 ## Settings
 
-Change these in Settings → Plugins → Duo Rail, or with `bb plugin config duo-rail set <key> <value>`:
+Change these in Settings → Plugins → Duo Rail Classic, or with `bb plugin config duo-rail-classic set <key> <value>`:
 
 - `mode`: `auto` (default) expands whenever a rail is found; `manual` waits
   for the toggle; `off` never changes the layout.
@@ -141,15 +142,15 @@ Change these in Settings → Plugins → Duo Rail, or with `bb plugin config duo
   just below it. Only a fallback: a bb iOS app that reports its window layout
   measures the block itself.
 - `showUsageRings`: show provider usage in folded and unfolded rails, default `true`.
-  Run `bb plugin config duo-rail set showUsageRings false` to turn them off.
+  Run `bb plugin config duo-rail-classic set showUsageRings false` to turn them off.
 - `sideInset`: points kept clear on the rail side while expanded, 0–120,
   default 0.
 
 ### Weekly pace colors
 
-Open **Settings → Plugins → Duo Rail** to change the three pace colors.
+Open **Settings → Plugins → Duo Rail Classic** to change the three pace colors.
 Use six-digit hex values. For example, run
-`bb plugin config duo-rail set paceYellow '#DEB43B'` to restore the default yellow.
+`bb plugin config duo-rail-classic set paceYellow '#DEB43B'` to restore the default yellow.
 
 - `paceGreen` (#70B789) covers usage below pace and up to 5 percentage points ahead.
 - `paceYellow` (#DEB43B) covers more than 5 through 10 points ahead.

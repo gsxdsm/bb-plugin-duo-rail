@@ -22,6 +22,8 @@ import {
   usageHistoryGraph,
   usagePluginUnavailable,
   trackerPreferencesSchema,
+  firstAvailablePlugin,
+  TRACKERS,
   trackerUsageSchema,
   usageRing,
   weeklyRefreshSchema,
@@ -32,7 +34,6 @@ import {
 } from "./usage-ring-logic";
 
 const WEEKLY = "weekly-usage";
-const TRACKER = "usage-tracker";
 const TRACK = ringArc(100) ?? "";
 const clock = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
 
@@ -185,7 +186,7 @@ export const usageRailCss = `
 `;
 
 type UsageSource = {
-  pluginId: typeof WEEKLY | typeof TRACKER;
+  pluginId: typeof WEEKLY | (typeof TRACKERS)[number];
   snapshot: RailUsageSnapshot;
 };
 
@@ -199,16 +200,13 @@ async function loadUsage(plugins: PluginBrowserBbSdk["plugins"], signal: AbortSi
     if (signal.aborted || !usagePluginUnavailable(error)) throw error;
   }
 
-  try {
+  return firstAvailablePlugin(TRACKERS, async (pluginId) => {
     const [usage, preferences] = await Promise.all([
-      plugins.callRpc({ pluginId: TRACKER, method: "getUsage", outputSchema: trackerUsageSchema, signal }),
-      plugins.callRpc({ pluginId: TRACKER, method: "getPreferences", outputSchema: trackerPreferencesSchema, signal }),
+      plugins.callRpc({ pluginId, method: "getUsage", outputSchema: trackerUsageSchema, signal }),
+      plugins.callRpc({ pluginId, method: "getPreferences", outputSchema: trackerPreferencesSchema, signal }),
     ]);
-    return { pluginId: TRACKER, snapshot: normalizeTrackerUsage(usage, preferences) };
-  } catch (error) {
-    if (signal.aborted || !usagePluginUnavailable(error)) throw error;
-    return null;
-  }
+    return { pluginId, snapshot: normalizeTrackerUsage(usage, preferences) };
+  }, signal);
 }
 
 function useUsage(active: boolean) {

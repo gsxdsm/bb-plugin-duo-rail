@@ -1,4 +1,6 @@
-# Duo Rail
+# Duo Rail Classic
+
+The original gsxdsm Duo Rail, published under a new ID. For custom buttons and newer features, use [Duo Rail Plus](https://github.com/gsxdsm/bb-plugin-duo-rail-plus). Run only one Duo Rail plugin at a time, because they share the same screen space.
 
 A bb plugin for the folded iPhone Duo. It expands the bb chat into the cover
 screen's side rail and keeps the header and other UI clear of the camera and
@@ -8,12 +10,12 @@ off, which moves the status bar to the top of the window and removes the
 rail; Restore turns it back on. Older apps keep the CSS expansion and the
 status bar stays in the rail.
 
-See [skills/duo-rail/SKILL.md](skills/duo-rail/SKILL.md) for detection,
+See [skills/duo-rail-classic/SKILL.md](skills/duo-rail-classic/SKILL.md) for detection,
 the toggle and the settings.
 
 It also carries a stopgap for iOS zooming in on field focus on wide screens
 (adds `maximum-scale=1` on iOS WebKit, which usually also disables pinch-to-zoom
-in the bb iOS app) until get-bb/bb#7511 ships.
+in the bb iOS app).
 
 ## How it works
 
@@ -58,14 +60,14 @@ reading is shown as a dash or a warning.
 
 The rings reuse Weekly Usage's cached readings and provider visibility
 settings. If Weekly Usage is unavailable, Duo Rail reads the enabled providers
-from Usage Tracker. Turn the rings off in Settings → Plugins → Duo Rail or run
-`bb plugin config duo-rail set showUsageRings false`.
+from Usage Tracker Plus, or from Usage Tracker if Plus is unavailable. Turn the rings off in Settings → Plugins → Duo Rail Classic or run
+`bb plugin config duo-rail-classic set showUsageRings false`.
 
 ### Weekly pace colors
 
-Open **Settings → Plugins → Duo Rail** to change the three pace colors.
+Open **Settings → Plugins → Duo Rail Classic** to change the three pace colors.
 Use six-digit hex values. For example, run
-`bb plugin config duo-rail set paceYellow '#DEB43B'` to restore the default yellow.
+`bb plugin config duo-rail-classic set paceYellow '#DEB43B'` to restore the default yellow.
 
 - `paceGreen` (#70B789) covers usage below pace and up to 5 percentage points ahead.
 - `paceYellow` (#DEB43B) covers more than 5 through 10 points ahead.
@@ -82,7 +84,7 @@ alone (green below 75%, yellow from 75% to under 90%, red from 90%).
 ## Install
 
 ```
-bb plugin install git:https://github.com/gsxdsm/bb-plugin-duo-rail.git@^0.3.0
+bb plugin install git:https://github.com/gsxdsm/bb-plugin-duo-rail.git@^0.6.0
 ```
 
 ## Develop

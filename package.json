@@ -1,6 +1,6 @@
 {
-  "name": "bb-plugin-duo-rail",
-  "version": "0.5.9",
+  "name": "bb-plugin-duo-rail-classic",
+  "version": "0.6.0",
   "description": "See weekly quota rings and pace graphs on iPhone Duo, or expand chat into the side rail while keeping the camera clear.",
   "license": "Apache-2.0",
   "repository": {
@@ -13,7 +13,7 @@
     "bbPluginSdk": ">=0.6.132"
   },
   "bb": {
-    "name": "Duo Rail",
+    "name": "Duo Rail Classic",
     "description": "See weekly quota rings and pace graphs on iPhone Duo, or expand chat into the side rail while keeping the camera clear.",
     "branding": {
       "icon": "Smartphone"

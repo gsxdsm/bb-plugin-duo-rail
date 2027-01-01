@@ -1,4 +1,4 @@
-On a folded iPhone Duo the cover screen keeps a side rail beside the camera. iOS reports it to the bb app as a safe-area inset, so bb normally leaves the whole rail empty. Duo Rail lets the conversation use that space without putting anything under the camera or the status bar.
+On a folded iPhone Duo the cover screen keeps a side rail beside the camera. iOS reports it to the bb app as a safe-area inset, so bb normally leaves the whole rail empty. Duo Rail Classic lets the conversation use that space without putting anything under the camera or the status bar.
 
 ## What it does
 
@@ -20,4 +20,8 @@ With a bb iOS app that supports native rail expansion (iOS 27.1 or later), expan
 
 Restore the rail and tap a provider to check your remaining allowance, reset time, daily budget and weekly graph. Dotted lines mark estimates. Set your own pace colors in plugin settings.
 
-Install Weekly Usage for weekly history or Usage Tracker for current readings. Quotas depend on the providers you sign into and may require a paid plan. The rail layout works without either usage plugin.
+Install Weekly Usage for weekly history or Usage Tracker Plus or Usage Tracker for current readings. Quotas depend on the providers you sign into and may require a paid plan. The rail layout works without either usage plugin.
+
+## Which Duo Rail to install
+
+For custom buttons and newer features, install [Duo Rail Plus](https://github.com/gsxdsm/bb-plugin-duo-rail-plus) instead. Run only one Duo Rail plugin at a time, because they share the same screen space.

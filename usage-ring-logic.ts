@@ -308,3 +308,22 @@ export function usageHistoryGraph(item: RailUsageItem, now: number): UsageHistor
     points: samples, path, estimate, gaps, area, lastDay,
   };
 }
+
+/** Usage plugins that share the tracker RPC contract, in order of preference. */
+export const TRACKERS = ["usage-tracker-plus", "usage-tracker"] as const;
+
+/** Load from the first installed plugin. Only an unavailable plugin falls through; other errors throw. */
+export async function firstAvailablePlugin<Id extends string, T>(
+  ids: readonly Id[],
+  load: (id: Id) => Promise<T>,
+  signal: AbortSignal,
+): Promise<T | null> {
+  for (const id of ids) {
+    try {
+      return await load(id);
+    } catch (error) {
+      if (signal.aborted || !usagePluginUnavailable(error)) throw error;
+    }
+  }
+  return null;
+}

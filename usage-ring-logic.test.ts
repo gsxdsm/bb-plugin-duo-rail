@@ -1,6 +1,8 @@
 import { defaults, paceColors } from "./pace-colors";
 import { describe, expect, it } from "vitest";
 import {
+  firstAvailablePlugin,
+  TRACKERS,
   formatCompactDuration,
   paceTick,
   paceLabels,
@@ -370,5 +372,38 @@ describe("model-scoped Antigravity weeks from older Weekly Usage versions", () =
   it("uses upstream primary history as-is and leaves other providers alone", () => {
     expect(normalizeWeeklyUsage(snapshot(now, { weekly: gemini })).items[0].history).toEqual(item.history);
     expect(normalizeWeeklyUsage(snapshot(now, { providerId: "claude-code" })).items[0].weekly).toBeNull();
+  });
+});
+
+describe("firstAvailablePlugin", () => {
+  const lookup = async (failures: Record<string, unknown>, signal = new AbortController().signal) => {
+    const tried: string[] = [];
+    const result = firstAvailablePlugin(TRACKERS, async (id) => {
+      tried.push(id);
+      if (id in failures) throw failures[id];
+      return id;
+    }, signal);
+    return { tried, result: await result.catch((error: unknown) => ({ error })) };
+  };
+  const missing = { code: "plugin_not_found" };
+
+  it("prefers Usage Tracker Plus", async () => {
+    expect(await lookup({})).toEqual({ tried: ["usage-tracker-plus"], result: "usage-tracker-plus" });
+  });
+
+  it("falls back to Usage Tracker when Plus is missing or stopped", async () => {
+    for (const code of ["plugin_not_found", "plugin_not_running"]) {
+      expect((await lookup({ "usage-tracker-plus": { code } })).result).toBe("usage-tracker");
+    }
+  });
+
+  it("returns null when neither is available", async () => {
+    expect((await lookup({ "usage-tracker-plus": missing, "usage-tracker": missing })).result).toBeNull();
+  });
+
+  it("does not hide a real failure or continue after an abort", async () => {
+    const error = new Error("handler failed");
+    expect(await lookup({ "usage-tracker-plus": error })).toEqual({ tried: ["usage-tracker-plus"], result: { error } });
+    expect(await lookup({ "usage-tracker-plus": missing }, AbortSignal.abort())).toEqual({ tried: ["usage-tracker-plus"], result: { error: missing } });
   });
 });
